@@ -713,7 +713,12 @@ textarea.in { height: auto; padding: 12px 16px; resize: vertical; line-height: 1
     flex: none; position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line);
     padding: 14px 16px 12px; gap: 10px;
   }
-  .rail .foot { display: none; }
+  /* 아래 메뉴 막대에는 자리가 없어서, 초대 링크 복사·방 나가기를 방 카드 아래 한 줄로 둔다 */
+  .rail .foot { margin-top: 0; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .rail .foot .btn { min-height: 36px; padding: 0 12px; font-size: 14px; }
+  .rail .foot .btn-icon { width: 36px; padding: 0; }
+  .rail .foot .invite-code { display: none; }
+  .rail .foot .foot-actions { margin-left: auto; flex-wrap: nowrap; gap: 4px; }
   .trip { padding: 8px 10px; }
   .trip .cover-mini { width: 40px; height: 40px; }
   .rail nav {

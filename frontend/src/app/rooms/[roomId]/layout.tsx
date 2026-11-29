@@ -92,10 +92,10 @@ export default function RoomLayout({ children }: { children: React.ReactNode }) 
           </nav>
           <div className="foot">
             <CopyButton text={inviteUrl} label="초대 링크 복사" />
-            <span className="small muted" style={{ padding: "0 4px" }}>
+            <span className="small muted invite-code" style={{ padding: "0 4px" }}>
               초대 코드 <b style={{ color: "var(--ink)", letterSpacing: "0.06em" }}>{r.inviteCode}</b>
             </span>
-            <div className="row" style={{ justifyContent: "space-between" }}>
+            <div className="row foot-actions" style={{ justifyContent: "space-between" }}>
               <ThemeToggle />
               <button
                 type="button"
