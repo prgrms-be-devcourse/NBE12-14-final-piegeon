@@ -118,7 +118,7 @@ public class RoomService {
                                         member.getJoinedAt(),
                                         member.getSurveySubmitted()))
                         .toList();
-        return RoomDetailResponse.from(room, members);
+        return RoomDetailResponse.from(room, activeMember.getId(), members);
     }
 
     @Transactional

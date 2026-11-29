@@ -81,6 +81,8 @@ export interface RoomDetailResponse {
   opinionDeadlineAt: string | null;
   surveyClosedAt: string | null;
   finalizedAt: string | null;
+  /** 요청한 사람의 방 멤버 ID. 이름은 겹칠 수 있어서 나를 찾을 때는 이 값을 쓴다 */
+  myMemberId: number;
   members: RoomMemberItem[];
 }
 

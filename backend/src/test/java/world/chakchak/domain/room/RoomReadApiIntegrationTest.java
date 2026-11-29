@@ -122,6 +122,7 @@ class RoomReadApiIntegrationTest {
                 assertThat(data.path("surveyClosedAt").stringValue())
                         .isEqualTo("2026-11-14T10:00:00");
                 assertThat(data.path("finalizedAt").stringValue()).isEqualTo("2026-11-15T10:00:00");
+                assertThat(data.path("myMemberId").longValue()).isEqualTo(currentMember.getId());
 
                 JsonNode members = data.path("members");
                 assertThat(members.size()).isEqualTo(3);

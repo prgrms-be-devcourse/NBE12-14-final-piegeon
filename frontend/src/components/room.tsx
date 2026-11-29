@@ -8,10 +8,7 @@ export interface RoomContextValue {
   roomId: string;
   room: RoomDetailResponse;
   me: UserResponse;
-  /**
-   * 방에서의 내 멤버. 백엔드가 내 memberId를 따로 주지 않아서 이름으로 찾는다.
-   * 같은 이름이 둘이면 못 찾을 수 있다(null).
-   */
+  /** 방에서의 내 멤버. 방 상세 응답의 myMemberId로 찾는다. 방을 막 나간 직후처럼 목록에 없으면 null이다 */
   myMember: RoomMemberItem | null;
   reloadRoom: () => Promise<void>;
 }
@@ -26,9 +23,9 @@ export function useRoom(): RoomContextValue {
   return value;
 }
 
-export function findMyMember(room: RoomDetailResponse, me: UserResponse): RoomMemberItem | null {
-  const same = room.members.filter((m) => m.name === me.name);
-  return same.length === 1 ? same[0] : null;
+// 이름으로 찾으면 같은 이름의 멤버가 둘일 때 못 찾아서, 반응·설문·선지 지우기가 모두 막혔다
+export function findMyMember(room: RoomDetailResponse): RoomMemberItem | null {
+  return room.members.find((m) => m.memberId === room.myMemberId) ?? null;
 }
 
 function parse<T>(e: Event): T | null {

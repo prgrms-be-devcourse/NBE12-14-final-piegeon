@@ -86,6 +86,7 @@ public record RoomListResponse(List<RoomSummaryResponse> rooms) {
     "opinionDeadlineAt": "2026-11-19T21:00:00",
     "surveyClosedAt": "2026-11-14T10:00:00",
     "finalizedAt": null,
+    "myMemberId": 10,
     "members": [
       {
         "memberId": 10,
@@ -104,6 +105,6 @@ public record RoomListResponse(List<RoomSummaryResponse> rooms) {
 }
 ```
 
-`readOnly`는 방 상태가 `FINALIZED`일 때만 `true`다. `members`에는 활동 멤버만 포함하며 `joinedAt` 오름차순, 동률이면 `memberId` 오름차순으로 정렬한다. `memberId`는 사용자 ID가 아니라 방 멤버 레코드 ID다. `surveySubmitted`는 해당 멤버의 설문 응답 `submittedAt`이 있는지 나타낸다.
+`readOnly`는 방 상태가 `FINALIZED`일 때만 `true`다. `members`에는 활동 멤버만 포함하며 `joinedAt` 오름차순, 동률이면 `memberId` 오름차순으로 정렬한다. `memberId`는 사용자 ID가 아니라 방 멤버 레코드 ID다. `myMemberId`는 요청한 사용자의 방 멤버 ID다. 화면은 `members`에서 이름이 아니라 이 ID로 자기 자신을 찾는다(같은 이름의 멤버가 있을 수 있다). `surveySubmitted`는 해당 멤버의 설문 응답 `submittedAt`이 있는지 나타낸다.
 
 상세 조회는 방 정보 쿼리 한 번과 활동 멤버 및 설문 제출 여부를 함께 읽는 일괄 쿼리 한 번으로 수행한다. 멤버마다 설문을 따로 조회하는 N+1 쿼리는 사용하지 않는다.
