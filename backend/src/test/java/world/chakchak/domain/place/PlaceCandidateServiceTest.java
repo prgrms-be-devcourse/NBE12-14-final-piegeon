@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import java.time.Clock;
@@ -182,7 +183,8 @@ class PlaceCandidateServiceTest {
         class Exception {
 
             @Test
-            @DisplayName("후보가 여행 일수 × 10개만큼 있으면 PLACE_LIMIT_EXCEEDED와 data.limit으로 막는다")
+            @DisplayName(
+                    "후보가 여행 일수 × 10개만큼 있으면 Google을 부르지 않고 PLACE_LIMIT_EXCEEDED와 data.limit으로 막는다")
             void rejectsOverLimit() {
                 // 1일 여행 → 한도 10개
                 Room room = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 1));
@@ -201,10 +203,12 @@ class PlaceCandidateServiceTest {
                                             .isEqualTo(new PlaceLimitExceededData(10));
                                 });
                 assertThat(placeCandidateRepository.countByRoom(room)).isEqualTo(10);
+                verify(placeSearchClient, never()).findById("place-10");
             }
 
             @Test
-            @DisplayName("같은 방에 이미 올라온 장소면 PLACE_ALREADY_REGISTERED와 기존 후보의 placeId로 막는다")
+            @DisplayName(
+                    "같은 방에 이미 올라온 장소면 Google을 다시 부르지 않고 PLACE_ALREADY_REGISTERED와 기존 후보의 placeId로 막는다")
             void rejectsDuplicate() {
                 Room room = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3));
                 RoomMember member = saveMember(room, "민수");
@@ -222,6 +226,7 @@ class PlaceCandidateServiceTest {
                                                             first.placeId()));
                                 });
                 assertThat(placeCandidateRepository.countByRoom(room)).isEqualTo(1);
+                verify(placeSearchClient, times(1)).findById("place-1");
             }
 
             @Test

@@ -103,7 +103,11 @@ public class PlaceCandidateService {
         readOnly.setReadOnly(true);
         readOnly.executeWithoutResult(status -> {
             RoomMember member = roomMemberService.getActiveMember(roomId, userId);
-            requirePlanning(member.getRoom());
+            Room room = member.getRoom();
+            requirePlanning(room);
+            // 한도가 찼거나 이미 올라온 장소면 Google을 불러도 어차피 거절된다. 부르기 전에 돌려보낸다.
+            // 잠금 없이 본 값이라 아래 잠금 안에서 한 번 더 본다
+            requireRoomForCandidate(room, googlePlaceId);
         });
 
         GooglePlace place =
@@ -122,6 +126,23 @@ public class PlaceCandidateService {
         }
     }
 
+    // 후보 한도(여행 일수 × 10)가 남았고, 같은 장소가 아직 올라오지 않았는지 본다
+    private void requireRoomForCandidate(Room room, String googlePlaceId) {
+        long limit = limitOf(room);
+        if (placeCandidateRepository.countByRoom(room) >= limit) {
+            throw new BusinessException(
+                    PlaceErrorCode.PLACE_LIMIT_EXCEEDED, new PlaceLimitExceededData(limit));
+        }
+
+        Optional<PlaceCandidate> existing =
+                placeCandidateRepository.findByRoomAndGooglePlaceId(room, googlePlaceId);
+        if (existing.isPresent()) {
+            throw new BusinessException(
+                    PlaceErrorCode.PLACE_ALREADY_REGISTERED,
+                    new PlaceAlreadyRegisteredData(existing.get().getId()));
+        }
+    }
+
     // 잠금 → 멤버 확인 → 상태 확인 → 한도·중복 확인 → 저장 (명세 1-4)
     private PlaceCandidateItem registerInTransaction(Long roomId, Long userId, GooglePlace place) {
         // 반드시 첫 쿼리. 방을 먼저 읽어 두면 잠금만 걸리고 값은 새로 읽지 않아 낡은 상태로 판단하게 된다.
@@ -133,19 +154,7 @@ public class PlaceCandidateService {
         // 앞에서 봤어도 잠금 안에서 다시 본다. Google을 기다리는 사이 상태가 바뀌었을 수 있다
         requirePlanning(room);
 
-        long limit = limitOf(room);
-        if (placeCandidateRepository.countByRoom(room) >= limit) {
-            throw new BusinessException(
-                    PlaceErrorCode.PLACE_LIMIT_EXCEEDED, new PlaceLimitExceededData(limit));
-        }
-
-        Optional<PlaceCandidate> existing =
-                placeCandidateRepository.findByRoomAndGooglePlaceId(room, place.googlePlaceId());
-        if (existing.isPresent()) {
-            throw new BusinessException(
-                    PlaceErrorCode.PLACE_ALREADY_REGISTERED,
-                    new PlaceAlreadyRegisteredData(existing.get().getId()));
-        }
+        requireRoomForCandidate(room, place.googlePlaceId());
 
         PlaceCandidate candidate =
                 placeCandidateRepository.save(
