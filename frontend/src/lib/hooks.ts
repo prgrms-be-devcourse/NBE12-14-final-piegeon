@@ -126,10 +126,21 @@ export function useMe() {
   return useApi<UserResponse>("me", api.me);
 }
 
-/** 로그인 뒤 돌아갈 주소. 다른 사이트로 가지 않게 우리 주소(/로 시작)만 받는다 */
+/**
+ * 로그인 뒤 돌아갈 주소. 다른 사이트로 가지 않게 우리 주소만 받는다.
+ * "/\evil.com"이나 탭·줄바꿈이 섞인 주소는 브라우저가 "//evil.com"(다른 사이트)으로 읽는다.
+ * 글자를 하나씩 막는 대신 브라우저와 같은 규칙으로 주소를 풀어 보고, 우리 사이트를 벗어나면 받지 않는다.
+ */
 export function safeNext(next: string | null, fallback = "/rooms"): string {
-  if (!next || !next.startsWith("/") || next.startsWith("//")) return fallback;
-  return next;
+  if (!next || !next.startsWith("/")) return fallback;
+  const base = "http://chakchak.invalid";
+  try {
+    const url = new URL(next, base);
+    if (url.origin !== base) return fallback;
+    return url.pathname + url.search + url.hash;
+  } catch {
+    return fallback;
+  }
 }
 
 /** 화이트/블랙. 고르지 않으면 시스템 설정을 따른다. 지금 보이는 쪽("light" | "dark")과 바꾸는 함수를 준다 */
