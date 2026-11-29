@@ -34,10 +34,11 @@ class RoomCleanupIntegrationTest {
     @Autowired private Clock clock;
 
     @Test
-    @DisplayName("설문 응답이 없고 의견 마감 후 7일이 지나면 방과 모든 자식 데이터가 삭제된다")
+    @DisplayName("설문 응답 없이 만료된 방은 의견 마감 후 7일이 지나면 방과 모든 자식 데이터가 삭제된다")
     void deletesRoomWithNoResponsesAfterOpinionDeadline() {
         Fixture fixture = createRoom(LocalDate.now(SEOUL).minusDays(25));
         setOpinionDeadline(fixture.roomId(), LocalDateTime.now(clock).minusDays(8));
+        setStatus(fixture.roomId(), RoomStatus.EXPIRED);
         seedChildren(fixture);
 
         scheduler.deleteExpiredRooms();
@@ -146,6 +147,28 @@ class RoomCleanupIntegrationTest {
                                 clock));
         RoomMember member = roomMemberRepository.save(RoomMember.create(room, user, clock));
         return new Fixture(room.getId(), member.getId());
+    }
+
+    @Test
+    @DisplayName("응답한 사람이 모두 나가 응답이 0건이어도, 만료되지 않은 방은 남는다")
+    void keepsActiveRoomsWhoseRespondentsAllLeft() {
+        // 방을 나가면 설문 응답이 지워진다. 남은 멤버가 일정을 짜는 중인 방이다
+        Fixture planningRoom = createRoom(LocalDate.now(SEOUL).plusDays(10));
+        setOpinionDeadline(planningRoom.roomId(), LocalDateTime.now(clock).minusDays(8));
+        setStatus(planningRoom.roomId(), RoomStatus.PLANNING);
+
+        Fixture finalizedRoom = createRoom(LocalDate.now(SEOUL).plusDays(10));
+        setOpinionDeadline(finalizedRoom.roomId(), LocalDateTime.now(clock).minusDays(8));
+        setStatus(finalizedRoom.roomId(), RoomStatus.FINALIZED);
+
+        scheduler.deleteExpiredRooms();
+
+        assertThat(roomRepository.existsById(planningRoom.roomId())).isTrue();
+        assertThat(roomRepository.existsById(finalizedRoom.roomId())).isTrue();
+    }
+
+    private void setStatus(Long roomId, RoomStatus status) {
+        jdbcTemplate.update("update plan_room set status = ? where id = ?", status.name(), roomId);
     }
 
     private void setOpinionDeadline(Long roomId, LocalDateTime deadline) {
