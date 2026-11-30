@@ -6,7 +6,7 @@ import { isCoordinated, useRoom } from "@/components/room";
 import { Avatar, Faces, Loading, Notice } from "@/components/ui";
 import { ApiError, api, errorMessage } from "@/lib/api";
 import { feedTime, withObject } from "@/lib/format";
-import { requestRefresh, topics, useApi } from "@/lib/hooks";
+import { topics, useApi } from "@/lib/hooks";
 import type { PlaceCandidateItem, PlaceDetailResponse, PlaceSearchItem, PlaceStage } from "@/lib/types";
 
 const COLUMNS: { stage: PlaceStage; title: string; desc: string }[] = [
@@ -203,7 +203,7 @@ function FreePlaces() {
     setError(null);
     try {
       await api.deletePlace(roomId, item.placeId);
-      requestRefresh();
+      void board.reload();
     } catch (e) {
       // 확인창을 띄운 사이 다른 멤버가 일정에 넣었을 수 있다
       if (e instanceof ApiError && e.code === "PLACE_IN_SCHEDULE") {
@@ -366,7 +366,6 @@ function PlaceSearch({
       const created = await api.registerPlace(roomId, p.googlePlaceId);
       setResults(null);
       setQuery("");
-      requestRefresh();
       onRegistered(created.placeId);
     } catch (err) {
       if (err instanceof ApiError && err.code === "PLACE_ALREADY_REGISTERED") {
@@ -449,7 +448,6 @@ function PlacePanel({
     try {
       const result = await action();
       after?.(result);
-      requestRefresh();
     } catch (e) {
       setError(errorMessage(e));
     } finally {
