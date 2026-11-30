@@ -5,7 +5,7 @@ import { useRoom } from "@/components/room";
 import { Avatar, CopyButton, Cover, Faces } from "@/components/ui";
 import { api } from "@/lib/api";
 import { dDay, dateLabel, dateTimeLabel, feedTime, tripLength } from "@/lib/format";
-import { useApi } from "@/lib/hooks";
+import { topics, useApi } from "@/lib/hooks";
 import type { AgendaListItem, RoomDetailResponse } from "@/lib/types";
 
 interface NextStep {
@@ -54,9 +54,9 @@ function nextStep(room: RoomDetailResponse, mySubmitted: boolean, myTurn: Agenda
 export default function RoomHome() {
   const { roomId, room, myMember } = useRoom();
   const base = `/rooms/${roomId}`;
-  const agendas = useApi(`agendas:${roomId}`, () => api.agendas(roomId), { live: true });
-  const board = useApi(`board:${roomId}`, () => api.placeBoard(roomId), { live: true });
-  const logs = useApi(`logs-home:${roomId}`, () => api.changeLogs(roomId, null, 5), { live: true });
+  const agendas = useApi(`agendas:${roomId}`, () => api.agendas(roomId), { live: true, topic: topics.agendas });
+  const board = useApi(`board:${roomId}`, () => api.placeBoard(roomId), { live: true, topic: topics.places });
+  const logs = useApi(`logs-home:${roomId}`, () => api.changeLogs(roomId, null, 5), { live: true, topic: topics.logs });
 
   const myTurn = (agendas.data?.agendas ?? []).filter((a) => a.status === "VOTING" && a.eligible && a.myOptionId === null);
   const step = nextStep(room, Boolean(myMember?.surveySubmitted), myTurn, base);

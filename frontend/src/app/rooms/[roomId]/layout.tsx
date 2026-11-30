@@ -7,15 +7,15 @@ import { RoomProvider, findMyMember, useRoomEvents } from "@/components/room";
 import { Cover, CopyButton, Loading, Notice, ThemeToggle } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 import { dDay, shortDate, tripLength } from "@/lib/format";
-import { useApi, useMe } from "@/lib/hooks";
+import { topics, useApi, useMe } from "@/lib/hooks";
 
 export default function RoomLayout({ children }: { children: React.ReactNode }) {
   const { roomId } = useParams<{ roomId: string }>();
   const pathname = usePathname();
   const router = useRouter();
   const me = useMe();
-  const room = useApi(`room:${roomId}`, () => api.room(roomId), { live: true });
-  const agendas = useApi(`agendas:${roomId}`, () => api.agendas(roomId), { live: true });
+  const room = useApi(`room:${roomId}`, () => api.room(roomId), { live: true, topic: topics.room });
+  const agendas = useApi(`agendas:${roomId}`, () => api.agendas(roomId), { live: true, topic: topics.agendas });
   const [leaveError, setLeaveError] = useState<string | null>(null);
   useRoomEvents(roomId, Boolean(room.data));
 

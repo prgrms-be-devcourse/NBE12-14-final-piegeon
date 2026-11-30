@@ -6,7 +6,7 @@ import { AgendaCard } from "@/components/AgendaCard";
 import { useRoom } from "@/components/room";
 import { Loading, Notice } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
-import { requestRefresh, useApi } from "@/lib/hooks";
+import { requestRefresh, roomTopics, topics, useApi } from "@/lib/hooks";
 import type { AgendaListItem } from "@/lib/types";
 
 const MIN_OPTIONS = 2;
@@ -17,7 +17,7 @@ const roundKey = (a: AgendaListItem) => `${a.subject}:${a.title}`;
 
 export default function VotePage() {
   const { roomId, room } = useRoom();
-  const agendas = useApi(`agendas:${roomId}`, () => api.agendas(roomId), { live: true });
+  const agendas = useApi(`agendas:${roomId}`, () => api.agendas(roomId), { live: true, topic: topics.agendas });
   const list = agendas.data?.agendas ?? [];
   const open = list.filter((a) => a.status !== "RESOLVED");
   const resolved = list.filter((a) => a.status === "RESOLVED" && a.subject !== "FINAL_PLAN");
@@ -161,7 +161,7 @@ function CustomAgendaForm({ roomId, titles }: { roomId: number | string; titles:
       await api.createAgenda(roomId, { title: t, options: opts });
       reset();
       // 새 안건은 목록을 다시 불러와 카드로 생긴다
-      requestRefresh([]);
+      requestRefresh(roomTopics);
     } catch (err) {
       setError(errorMessage(err));
     } finally {

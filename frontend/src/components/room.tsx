@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect } from "react";
-import { requestRefresh, topics } from "@/lib/hooks";
+import { requestRefresh, roomTopics, topics } from "@/lib/hooks";
 import type { ChangeLogItemResponse, RoomDetailResponse, RoomMemberItem, UserResponse } from "@/lib/types";
 
 export interface RoomContextValue {
@@ -57,18 +57,23 @@ export function useRoomEvents(roomId: string, enabled: boolean) {
 
     // 데이터 갱신 이벤트
     source.addEventListener("activity", (e) => {
-      // 안건의 결정·미결 마감은 그 안건 카드만. 나머지(설문 마감, 방 상태, 장소 등)는 화면 공통 데이터만 바뀐다
       const item = parse<ChangeLogItemResponse>(e);
       // 멤버 퇴장은 재연결 때 member.left 없이 이 기록으로만 오므로, 나간 멤버의 표가 빠진 모든 안건을 다시 부른다
       if (!item || item.entityType === "MEMBER") return refreshAll();
-      requestRefresh(item.entityType === "AGENDA" ? [topics.agenda(item.entityId)] : []);
+      // 자주 오는 소식은 바뀐 데이터만 다시 부른다. 일정 편집 하나에 방 정보·안건·장소까지 부르면 방 인원만큼 요청이 불어난다
+      if (item.entityType === "SCHEDULE_ITEM") return requestRefresh([topics.schedule, topics.logs]);
+      // 장소 등록·확정은 장소 목록과, 확정 장소를 고르는 일정 화면에 보인다
+      if (item.entityType === "PLACE_CANDIDATE") return requestRefresh([topics.places, topics.schedule, topics.logs]);
+      // 안건의 결정·미결 마감은 그 안건 카드와 화면 공통 데이터. 설문 마감, 방 상태 등은 화면 공통 데이터만 바뀐다
+      requestRefresh(item.entityType === "AGENDA" ? [...roomTopics, topics.agenda(item.entityId)] : roomTopics);
     });
     // 나간 멤버의 표가 모든 안건에서 빠지므로 전부 다시 부른다
     source.addEventListener("member.left", refreshAll);
     // 표 수, 코멘트, 가고 싶어요 수, 방 만료는 기록이 없는 일시 이벤트라 activity로 오지 않는다
     source.addEventListener("vote.updated", (e) => {
       const data = parse<{ agendaId: number }>(e);
-      requestRefresh(data ? [topics.agenda(data.agendaId)] : undefined);
+      // 표 수는 안건 목록(투표한 인원)과 그 안건 카드에만 보인다
+      requestRefresh(data ? [topics.agendas, topics.agenda(data.agendaId)] : undefined);
     });
     source.addEventListener("comment.created", (e) => {
       const data = parse<{ agendaId: number | null; placeId: number | null }>(e);
@@ -77,7 +82,7 @@ export function useRoomEvents(roomId: string, enabled: boolean) {
       else refreshAll();
     });
     // 가고 싶어요 수는 장소 보드(화면 공통 데이터)만 바꾸므로 안건 카드는 다시 부르지 않는다
-    source.addEventListener("place.agreement_changed", () => requestRefresh([]));
+    source.addEventListener("place.agreement_changed", () => requestRefresh([topics.places]));
     source.addEventListener("room.status_changed", refreshAll);
     source.addEventListener("resync.required", refreshAll);
     return () => source.close();

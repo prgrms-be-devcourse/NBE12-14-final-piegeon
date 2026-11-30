@@ -51,9 +51,9 @@ type Drag =
 
 export default function SchedulePage() {
   const { roomId, room, reloadRoom } = useRoom();
-  const board = useApi(`schedule:${roomId}`, () => api.schedule(roomId), { live: true });
-  const places = useApi(`board:${roomId}`, () => api.placeBoard(roomId), { live: true });
-  const agendas = useApi(`agendas:${roomId}`, () => api.agendas(roomId), { live: true });
+  const board = useApi(`schedule:${roomId}`, () => api.schedule(roomId), { live: true, topic: topics.schedule });
+  const places = useApi(`board:${roomId}`, () => api.placeBoard(roomId), { live: true, topic: topics.places });
+  const agendas = useApi(`agendas:${roomId}`, () => api.agendas(roomId), { live: true, topic: topics.agendas });
   const [dayIndex, setDayIndex] = useState(1);
   const [notice, setNotice] = useState<{ kind: "err" | "warn" | "ok"; text: React.ReactNode } | null>(null);
   const [busy, setBusy] = useState(false);

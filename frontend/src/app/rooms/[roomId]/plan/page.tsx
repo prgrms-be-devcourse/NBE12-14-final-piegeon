@@ -5,13 +5,13 @@ import { useRoom } from "@/components/room";
 import { Faces, Loading, Notice } from "@/components/ui";
 import { api } from "@/lib/api";
 import { dateTimeLabel, shortDate, tripLength } from "@/lib/format";
-import { useApi } from "@/lib/hooks";
+import { topics, useApi } from "@/lib/hooks";
 import type { AgendaSubject } from "@/lib/types";
 
 export default function PlanPage() {
   const { roomId, room } = useRoom();
-  const board = useApi(`schedule:${roomId}`, () => api.schedule(roomId), { live: true });
-  const agendas = useApi(`agendas:${roomId}`, () => api.agendas(roomId), { live: true });
+  const board = useApi(`schedule:${roomId}`, () => api.schedule(roomId), { live: true, topic: topics.schedule });
+  const agendas = useApi(`agendas:${roomId}`, () => api.agendas(roomId), { live: true, topic: topics.agendas });
 
   // 같은 주제는 가장 최근 회차가 앞에 온다
   const decided = (subject: AgendaSubject) =>
