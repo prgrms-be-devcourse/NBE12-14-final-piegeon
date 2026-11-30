@@ -56,8 +56,10 @@ public class RoomSummaryService {
         List<ChangeLog> changes =
                 changeLogRepository.findAfterSeenExcludingActor(roomId, member.getId(), since);
         List<SummaryGroup> groups = summarize(changes);
+        // 설문은 조율 방에만 있다. 조율 방이 아닌 방의 멤버에게는 설문 제출을 할 일로 보여 주지 않는다
         boolean surveyNotSubmitted =
-                surveyResponseRepository.findByRoomMember_Id(member.getId()).isEmpty();
+                access.getRoom().isCoordinated()
+                        && surveyResponseRepository.findByRoomMember_Id(member.getId()).isEmpty();
         return new SummaryResponse(
                 since,
                 until,
