@@ -1529,6 +1529,17 @@ class PlaceCandidateServiceTest {
         }
 
         @Test
+        @DisplayName("자유 방에서 올리면 후보가 아니라 '광장시장: 가고 싶은 곳에 추가됐어요'로 남는다")
+        void registerInFreeRoomRecordsAddedChangeLog() {
+            Room room = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3), RoomType.FREE);
+            RoomMember minsu = saveMember(room, "민수");
+
+            register(minsu, "place-1");
+
+            assertThat(registerLogs(room)).containsExactly("광장시장: 가고 싶은 곳에 추가됐어요");
+        }
+
+        @Test
         @DisplayName("칸이 그대로인 반응도 place.agreement_changed를 기록 id 없이 보낸다")
         void reactSendsAgreementChanged() {
             Room room = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3));

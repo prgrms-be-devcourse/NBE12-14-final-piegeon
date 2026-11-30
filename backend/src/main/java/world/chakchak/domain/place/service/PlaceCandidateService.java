@@ -178,7 +178,8 @@ public class PlaceCandidateService {
             candidate.confirm(clock);
         }
 
-        // 예: "광장시장: 후보로 올라왔어요". 기록이 남으면 커밋 뒤 activity로 방 전원에게 간다
+        // 예: "광장시장: 후보로 올라왔어요". 기록이 남으면 커밋 뒤 activity로 방 전원에게 간다.
+        // 자유 방은 올리는 순간 확정이라 후보가 아니다. "광장시장: 가고 싶은 곳에 추가됐어요"로 남긴다
         changeLogService.record(
                 room,
                 member,
@@ -186,7 +187,7 @@ public class PlaceCandidateService {
                 candidate.getId(),
                 EventKind.PLACE_REGISTERED,
                 ActionStatus.CREATE,
-                candidate.getName() + ": 후보로 올라왔어요");
+                candidate.getName() + (room.isCoordinated() ? ": 후보로 올라왔어요" : ": 가고 싶은 곳에 추가됐어요"));
 
         // 칸 계산용 인원도 잠금 안에서 센다. 잠금 밖에서 세면 그 사이 들어오거나 나간 사람이 반영되지 않는다.
         long activeMemberCount = roomMemberService.countActiveMembers(roomId);
