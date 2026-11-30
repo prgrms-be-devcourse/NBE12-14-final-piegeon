@@ -25,7 +25,7 @@ export default function RoomLayout({ children }: { children: React.ReactNode }) 
       roomId,
       room: room.data,
       me: me.data,
-      myMember: findMyMember(room.data, me.data),
+      myMember: findMyMember(room.data),
       reloadRoom: room.reload,
     };
   }, [roomId, room.data, room.reload, me.data]);

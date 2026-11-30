@@ -18,13 +18,15 @@ public record RoomDetailResponse(
         LocalDateTime opinionDeadlineAt,
         LocalDateTime surveyClosedAt,
         LocalDateTime finalizedAt,
+        // 요청한 사람의 방 멤버 ID. 화면이 members에서 나를 이름으로 찾으면 같은 이름이 둘일 때 나를 못 찾는다
+        Long myMemberId,
         List<MemberItem> members) {
 
     public RoomDetailResponse {
         members = List.copyOf(members);
     }
 
-    public static RoomDetailResponse from(Room room, List<MemberItem> members) {
+    public static RoomDetailResponse from(Room room, Long myMemberId, List<MemberItem> members) {
         return new RoomDetailResponse(
                 room.getId(),
                 room.getName(),
@@ -37,6 +39,7 @@ public record RoomDetailResponse(
                 room.getOpinionDeadlineAt(),
                 room.getSurveyClosedAt(),
                 room.getFinalizedAt(),
+                myMemberId,
                 members);
     }
 
