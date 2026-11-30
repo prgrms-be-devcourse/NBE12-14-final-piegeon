@@ -51,6 +51,11 @@ public class RoomCleanupService {
                 "delete from survey_response where plan_room_member_id in (select id from plan_room_member where plan_room_id = ?)",
                 roomId);
         jdbcTemplate.update("delete from change_log where plan_room_id = ?", roomId);
+        // 메모 보드. 메모가 메모 카테고리를 가리키고, 둘 다 멤버를 가리키므로 멤버보다 먼저 메모부터 지운다
+        jdbcTemplate.update(
+                "delete from memo_item where memo_category_id in (select id from memo_category where plan_room_id = ?)",
+                roomId);
+        jdbcTemplate.update("delete from memo_category where plan_room_id = ?", roomId);
 
         // 4. 마지막으로 멤버와 방 삭제
         jdbcTemplate.update("delete from plan_room_member where plan_room_id = ?", roomId);
