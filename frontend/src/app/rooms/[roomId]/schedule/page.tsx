@@ -5,7 +5,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { AgendaCard, CommentList } from "@/components/AgendaCard";
 import { CategoryIcon } from "@/components/CategoryIcon";
 import { useConfirm } from "@/components/ConfirmDialog";
-import { useRoom } from "@/components/room";
+import { isCoordinated, useRoom } from "@/components/room";
 import { Loading, Notice } from "@/components/ui";
 import { ApiError, api, errorMessage } from "@/lib/api";
 import { longDate, weekday, withObject } from "@/lib/format";
@@ -53,7 +53,11 @@ export default function SchedulePage() {
   const { roomId, room, reloadRoom } = useRoom();
   const board = useApi(`schedule:${roomId}`, () => api.schedule(roomId), { live: true, topic: topics.schedule });
   const places = useApi(`board:${roomId}`, () => api.placeBoard(roomId), { live: true, topic: topics.places });
-  const agendas = useApi(`agendas:${roomId}`, () => api.agendas(roomId), { live: true, topic: topics.agendas });
+  // 최종 확정 투표는 조율 방에만 있다. 자유 방은 안건을 부르지 않고 확정 카드도 그리지 않는다
+  const coordinated = isCoordinated(room);
+  const agendas = useApi(coordinated ? `agendas:${roomId}` : null, () => api.agendas(roomId), { live: true, topic: topics.agendas });
+  // 장소를 부르는 말. 조율 방은 모두 동의해 확정한 곳만, 그 밖의 방은 올린 곳이 모두 일정에 들어간다
+  const placeWord = coordinated ? "확정된 곳" : "올린 곳";
   const [dayIndex, setDayIndex] = useState(1);
   const [notice, setNotice] = useState<{ kind: "err" | "warn" | "ok"; text: React.ReactNode } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -387,7 +391,9 @@ export default function SchedulePage() {
                 ? "넣은 곳이 없는 날이에요"
                 : pool.length > 0
                   ? "아래 '넣을 수 있는 곳'에서 끌어 넣거나 '+ 빈 칸에 넣기'를 눌러 채워요. 쉬는 날로 비워 둬도 돼요"
-                  : "'다 같이 가고 싶어요'에 모인 곳을 확정하면 여기에 넣을 수 있어요. 쉬는 날로 비워 둬도 돼요"}
+                  : coordinated
+                    ? "'다 같이 가고 싶어요'에 모인 곳을 확정하면 여기에 넣을 수 있어요. 쉬는 날로 비워 둬도 돼요"
+                    : "가고 싶은 곳에 장소를 올리면 여기에 넣을 수 있어요. 쉬는 날로 비워 둬도 돼요"}
             </span>
           </div>
         )}
@@ -434,7 +440,9 @@ export default function SchedulePage() {
               onDelete={async () => {
                 const ok = await confirm({
                   title: `${withObject(it.name)} ${d.dayIndex}일차에서 뺄까요?`,
-                  body: "장소는 확정된 곳에 그대로 남아서 다시 넣을 수 있어요.",
+                  body: coordinated
+                    ? "장소는 확정된 곳에 그대로 남아서 다시 넣을 수 있어요."
+                    : "장소는 가고 싶은 곳에 그대로 남아서 다시 넣을 수 있어요.",
                   confirmLabel: "빼기",
                 });
                 if (!ok) return;
@@ -482,6 +490,7 @@ export default function SchedulePage() {
           <AddItem
             day={d}
             pool={pool}
+            placeWord={placeWord}
             busy={busy}
             onClose={() => {
               setAddingDayId(null);
@@ -515,10 +524,15 @@ export default function SchedulePage() {
           </div>
           {shownView === "all" ? (
             <p>모든 날의 일정을 한눈에 봐요{editable && ". 고치려면 날짜를 누르거나 '하루씩'으로 바꿔요"}</p>
-          ) : editable ? (
+          ) : editable && coordinated ? (
             <p>
               하루 10칸까지 시간, 확정된 장소, 메모를 넣어요. 날짜별로 따로 확정하지 않고, 모두 동의해서 한 번에 확정해요. 블록을 누르면 고칠 수 있고,
               끌어서 순서와 날짜를 바꿀 수 있어요
+            </p>
+          ) : editable ? (
+            <p>
+              하루 10칸까지 시간, 올린 장소, 메모를 넣어요. 따로 확정하는 단계 없이 언제든 고칠 수 있어요. 블록을 누르면 고칠 수 있고, 끌어서 순서와
+              날짜를 바꿀 수 있어요
             </p>
           ) : (
             <p>날짜별로 넣은 곳을 확인해요. 지금은 일정을 고칠 수 없어요</p>
@@ -526,22 +540,24 @@ export default function SchedulePage() {
         </div>
       </div>
 
-      {editable && turnedDown && <TurnedDown agenda={turnedDown} />}
+      {coordinated && editable && turnedDown && <TurnedDown agenda={turnedDown} />}
 
-      <FinalReview
-        status={status}
-        finalAgenda={finalAgenda ?? null}
-        openCustomTitles={(agendas.data?.agendas ?? [])
-          .filter((a) => a.subject === "CUSTOM" && a.status === "VOTING")
-          .map((a) => a.title)}
-        dayCounts={days.map((d) => ({ dayIndex: d.dayIndex, count: d.items.length }))}
-        solo={room.members.length === 1}
-        onOpened={async () => {
-          await reloadRoom();
-          await agendas.reload();
-          await board.reload();
-        }}
-      />
+      {coordinated && (
+        <FinalReview
+          status={status}
+          finalAgenda={finalAgenda ?? null}
+          openCustomTitles={(agendas.data?.agendas ?? [])
+            .filter((a) => a.subject === "CUSTOM" && a.status === "VOTING")
+            .map((a) => a.title)}
+          dayCounts={days.map((d) => ({ dayIndex: d.dayIndex, count: d.items.length }))}
+          solo={room.members.length === 1}
+          onOpened={async () => {
+            await reloadRoom();
+            await agendas.reload();
+            await board.reload();
+          }}
+        />
+      )}
 
       {board.loading && <Loading />}
       {board.error && <Notice kind="err">{board.error.message}</Notice>}
@@ -672,11 +688,11 @@ export default function SchedulePage() {
               <p className="small muted" style={{ margin: "2px 0 0" }}>
                 {day.items.length >= ITEMS_PER_DAY
                   ? `${day.dayIndex}일차는 10칸이 꽉 찼어요. 다른 날을 고르거나 날짜 카드로 끌어서 넣을 수 있어요`
-                  : `확정된 곳이에요. 누르면 ${day.dayIndex}일차 맨 뒤에 들어가고, 끌어서 원하는 자리나 날짜에 놓을 수 있어요`}
+                  : `${placeWord}이에요. 누르면 ${day.dayIndex}일차 맨 뒤에 들어가고, 끌어서 원하는 자리나 날짜에 놓을 수 있어요`}
               </p>
             </div>
             <Link href={`/rooms/${roomId}/places`} className="btn btn-line btn-sm">
-              가고 싶은 곳에서 더 확정하기
+              {coordinated ? "가고 싶은 곳에서 더 확정하기" : "가고 싶은 곳 더 올리기"}
             </Link>
           </div>
           {/* 종류별 칸으로 나눈다. 곳이 없는 종류의 칸은 그리지 않는다 */}
@@ -761,7 +777,11 @@ export default function SchedulePage() {
       {shownView === "day" && editable && places.data && pool.length === 0 && (
         <div className="card empty">
           <b>넣을 수 있는 곳이 아직 없어요</b>
-          <span>가고 싶은 곳에서 모두 원하는 곳을 확정하면 일정에 넣을 수 있어요</span>
+          <span>
+            {coordinated
+              ? "가고 싶은 곳에서 모두 원하는 곳을 확정하면 일정에 넣을 수 있어요"
+              : "가고 싶은 곳에서 장소를 올리면 바로 일정에 넣을 수 있어요"}
+          </span>
           <Link href={`/rooms/${roomId}/places`} className="btn btn-accent">
             가고 싶은 곳 보러 가기
           </Link>
@@ -1204,12 +1224,15 @@ function SlotEditor({
 function AddItem({
   day,
   pool,
+  placeWord,
   busy,
   onClose,
   onAdd,
 }: {
   day: DaySnapshot;
   pool: PlaceCandidateItem[];
+  /** 고를 장소를 부르는 말. 조율 방은 "확정된 곳", 그 밖의 방은 "올린 곳" */
+  placeWord: string;
   busy: boolean;
   onClose: () => void;
   onAdd: (placeId: number, afterItemId: number | null, time: string | null, memo: string | null) => Promise<boolean>;
@@ -1245,7 +1268,7 @@ function AddItem({
       <b>빈 칸에 넣기, {ITEMS_PER_DAY - day.items.length}칸 남음</b>
       <div className="addgrid">
         <label className={`f${day.items.length === 0 ? " span2" : ""}`}>
-          <span className="lb small">확정된 곳</span>
+          <span className="lb small">{placeWord}</span>
           <select ref={placeRef} className="in" value={placeId} onChange={(e) => setPlaceId(e.target.value)} required>
             <option value="">고르기</option>
             {pool.map((p) => (

@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect } from "react";
 import { requestRefresh, roomTopics, topics } from "@/lib/hooks";
-import type { ChangeLogItemResponse, RoomDetailResponse, RoomMemberItem, UserResponse } from "@/lib/types";
+import type { ChangeLogItemResponse, RoomDetailResponse, RoomMemberItem, RoomType, UserResponse } from "@/lib/types";
 
 export interface RoomContextValue {
   roomId: string;
@@ -21,6 +21,20 @@ export function useRoom(): RoomContextValue {
   const value = useContext(RoomContext);
   if (!value) throw new Error("useRoom은 방 화면 안에서만 쓴다");
   return value;
+}
+
+export const ROOM_TYPE_LABEL: Record<RoomType, string> = {
+  COORDINATED: "조율 방",
+  FREE: "자유 방",
+};
+
+/**
+ * 조율 방인지. 설문, 같이 정하기, 장소 동의, 최종 확정은 조율 방에만 있다.
+ * 자유 방은 이 API들이 409라서 부르지 않고, 대신 메모 보드를 쓴다.
+ * 방 종류를 모르는 예전 응답(type 없음)은 조율 방으로 본다
+ */
+export function isCoordinated(room: { type?: RoomType }): boolean {
+  return room.type !== "FREE";
 }
 
 // 이름으로 찾으면 같은 이름의 멤버가 둘일 때 못 찾아서, 반응·설문·선지 지우기가 모두 막혔다
@@ -59,6 +73,8 @@ export function useRoomEvents(roomId: string, enabled: boolean) {
       if (!item || item.entityType === "MEMBER") return refreshAll();
       // 자주 오는 소식은 바뀐 데이터만 다시 부른다. 일정 편집 하나에 방 정보·안건·장소까지 부르면 방 인원만큼 요청이 불어난다
       if (item.entityType === "SCHEDULE_ITEM") return requestRefresh([topics.schedule, topics.logs]);
+      // 메모 보드 변경은 메모 보드와 활동 기록만 다시 부른다
+      if (item.entityType === "MEMO_CATEGORY" || item.entityType === "MEMO") return requestRefresh([topics.memo, topics.logs]);
       // 장소 등록·확정은 장소 목록과, 확정 장소를 고르는 일정 화면에 보인다
       if (item.entityType === "PLACE_CANDIDATE") return requestRefresh([topics.places, topics.schedule, topics.logs]);
       // 안건의 결정·미결 마감은 그 안건 카드와 화면 공통 데이터. 설문 마감, 방 상태 등은 화면 공통 데이터만 바뀐다
