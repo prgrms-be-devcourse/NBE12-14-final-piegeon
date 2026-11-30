@@ -180,6 +180,13 @@ textarea.in { height: auto; padding: 12px 16px; resize: vertical; line-height: 1
 .rail .brand-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-right: 8px; }
 .brand { font-size: 26px; font-weight: 700; color: var(--ink); text-decoration: none; padding: 0 10px; }
 .brand:hover { color: var(--ink); }
+/* 글자 옆 아이콘: 글자 크기에 맞춰 커지고, 판·체크는 테마의 분홍을 따른다 */
+.brand:has(.brand-mark) { display: inline-flex; align-items: center; gap: 8px; }
+.brand-mark { width: 1.15em; height: 1.15em; flex: none; }
+.brand-mark .bm-tile { fill: var(--accent); }
+.brand-mark .bm-ticket { fill: #ffffff; }
+.brand-mark .bm-soft { stroke: var(--accent); stroke-opacity: 0.5; stroke-linecap: round; }
+.brand-mark .bm-check { fill: none; stroke: var(--accent); stroke-width: 62; stroke-linecap: round; stroke-linejoin: round; }
 .rail .back { font-size: 13px; color: var(--ink-2); text-decoration: none; }
 .trip { display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 16px; background: var(--bg); }
 .trip .cover-mini { width: 52px; height: 52px; border-radius: 12px; flex: none; }
@@ -211,7 +218,7 @@ textarea.in { height: auto; padding: 12px 16px; resize: vertical; line-height: 1
 }
 
 /* 방 밖 화면: 위 막대 */
-.top { background: var(--surface); border-bottom: 1px solid var(--line); }
+.top { background: var(--surface); }
 .top-in { max-width: 1120px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; gap: 10px; }
 .top-in .brand { margin-right: auto; padding: 0; }
 .page { max-width: 1120px; margin: 0 auto; padding: 36px 24px 72px; display: flex; flex-direction: column; gap: 36px; }
