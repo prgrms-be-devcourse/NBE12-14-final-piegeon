@@ -2,6 +2,7 @@ package world.chakchak.domain.room;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import jakarta.persistence.EntityManagerFactory;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -12,12 +13,15 @@ import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.TestPropertySource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import world.chakchak.IntegrationTest;
@@ -37,6 +41,7 @@ import world.chakchak.domain.user.entity.User;
 import world.chakchak.domain.user.repository.UserRepository;
 
 @IntegrationTest
+@TestPropertySource(properties = "spring.jpa.properties.hibernate.generate_statistics=true")
 class SummaryApiIntegrationTest {
 
     private static final String PASSWORD = "password123!";
@@ -51,6 +56,7 @@ class SummaryApiIntegrationTest {
     @Autowired private JdbcTemplate jdbcTemplate;
     @Autowired private Clock clock;
     @Autowired private ObjectMapper objectMapper;
+    @Autowired private EntityManagerFactory entityManagerFactory;
 
     private final HttpClient client = HttpClient.newHttpClient();
 
@@ -61,8 +67,8 @@ class SummaryApiIntegrationTest {
         class Success {
 
             @Test
-            @DisplayName("변경을 종류별로 요약하고 본인 변경과 조회 시각 갱신을 제외한다")
-            void summarizesChangesWithoutAdvancingLastSeen() throws Exception {
+            @DisplayName("종류 순서와 문구를 ID 순으로 제한하고 장소 기록 수와 일정 날짜 건수를 유지한다")
+            void preservesSummaryOrderingCountsAndLines() throws Exception {
                 String email = uniqueEmail();
                 String cookie = login(email);
                 User currentUser = userRepository.findByEmail(email).orElseThrow();
@@ -70,30 +76,118 @@ class SummaryApiIntegrationTest {
                 RoomMember current = join(room, currentUser);
                 RoomMember other = join(room, saveUser());
                 LocalDateTime since =
-                        LocalDateTime.now(clock).minusHours(2).truncatedTo(ChronoUnit.SECONDS);
+                        LocalDateTime.now(clock).minusDays(20).truncatedTo(ChronoUnit.MICROS);
                 jdbcTemplate.update(
                         "update plan_room_member set last_seen_at = ? where id = ?",
                         since,
                         current.getId());
+
+                LocalDate firstScheduleDate = LocalDate.now(clock).minusDays(6);
+                saveChange(room, other, EventKind.AGENDA_RESOLVED, "결정 문구 1");
+                saveChangeAt(
+                        room,
+                        other,
+                        EventKind.SCHEDULE_CHANGED,
+                        "일정 1",
+                        firstScheduleDate.atTime(9, 0));
+                saveChange(room, other, EventKind.AGENDA_OPENED, "안건 문구 1");
+                saveChange(room, other, EventKind.PLACE_REGISTERED, "삭제된 장소", 9_999_999L);
+                saveChange(room, other, EventKind.AGENDA_RESOLVED, "결정 문구 2");
+                saveChangeAt(
+                        room,
+                        other,
+                        EventKind.SCHEDULE_CHANGED,
+                        "일정 2",
+                        firstScheduleDate.plusDays(1).atTime(9, 0));
                 for (int index = 1; index <= 6; index++) {
-                    saveChange(room, other, EventKind.PLACE_REGISTERED, "장소 " + index);
+                    saveChange(room, other, EventKind.PLACE_REGISTERED, "활성 장소 " + index);
                 }
-                saveChange(room, current, EventKind.AGENDA_OPENED, "내 변경");
-                saveChange(room, other, EventKind.AGENDA_RESOLVED, "숙소는 호텔로 결정됐어요");
+                saveChange(room, other, EventKind.AGENDA_RESOLVED, "결정 문구 3");
+                saveChangeAt(
+                        room,
+                        other,
+                        EventKind.SCHEDULE_CHANGED,
+                        "일정 3",
+                        firstScheduleDate.atTime(12, 0));
+                saveChange(room, other, EventKind.AGENDA_RESOLVED, "결정 문구 4");
+                saveChange(room, other, EventKind.AGENDA_RESOLVED, "결정 문구 5");
+                saveChangeAt(
+                        room,
+                        other,
+                        EventKind.SCHEDULE_CHANGED,
+                        "일정 4",
+                        firstScheduleDate.plusDays(2).atTime(9, 0));
+                saveChange(room, other, EventKind.AGENDA_RESOLVED, "결정 문구 6");
+                saveChangeAt(
+                        room,
+                        other,
+                        EventKind.SCHEDULE_CHANGED,
+                        "일정 5",
+                        firstScheduleDate.plusDays(3).atTime(9, 0));
+                saveChangeAt(
+                        room,
+                        other,
+                        EventKind.SCHEDULE_CHANGED,
+                        "일정 6",
+                        firstScheduleDate.plusDays(4).atTime(9, 0));
+                saveChangeAt(
+                        room,
+                        other,
+                        EventKind.SCHEDULE_CHANGED,
+                        "일정 7",
+                        firstScheduleDate.plusDays(5).atTime(9, 0));
+
+                Statistics statistics =
+                        entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+                statistics.clear();
+                LocalDateTime requestStartedAt = LocalDateTime.now(clock);
 
                 HttpResponse<String> response =
                         get("/api/rooms/" + room.getId() + "/summary", cookie);
+                LocalDateTime requestFinishedAt = LocalDateTime.now(clock);
+                long summaryStatementCount = statistics.getPrepareStatementCount();
 
                 assertThat(response.statusCode()).isEqualTo(200);
-                JsonNode data = objectMapper.readTree(response.body()).path("data");
+                JsonNode body = objectMapper.readTree(response.body());
+                assertThat(body.path("success").asBoolean()).isTrue();
+                assertThat(body.path("code").asText()).isEqualTo("ROOM_SUMMARY_FETCHED");
+                assertThat(body.has("message")).isFalse();
+                JsonNode data = body.path("data");
+                assertThat(data.size()).isEqualTo(5);
+                assertThat(data.has("since")).isTrue();
+                assertThat(data.has("until")).isTrue();
+                assertThat(data.has("totalChanges")).isTrue();
+                assertThat(data.has("groups")).isTrue();
+                assertThat(data.has("needsMyAction")).isTrue();
                 assertThat(LocalDateTime.parse(data.path("since").asText())).isEqualTo(since);
-                assertThat(data.path("totalChanges").asLong()).isEqualTo(7);
+                LocalDateTime until = LocalDateTime.parse(data.path("until").asText());
+                assertThat(until).isBetween(requestStartedAt, requestFinishedAt);
+                // Fourteen non-place records plus seven place-registration records, including
+                // the deleted place.
+                assertThat(data.path("totalChanges").asLong()).isEqualTo(21);
                 JsonNode groups = data.path("groups");
-                assertThat(groups.size()).isEqualTo(2);
-                assertThat(groups.get(0).path("kind").asText()).isEqualTo("PLACE_REGISTERED");
+                assertThat(groups.size()).isEqualTo(4);
+                assertThat(groups.get(0).path("kind").asText()).isEqualTo("AGENDA_RESOLVED");
                 assertThat(groups.get(0).path("count").asLong()).isEqualTo(6);
-                assertThat(groups.get(0).path("lines").size()).isEqualTo(5);
-                assertThat(groups.get(1).path("kind").asText()).isEqualTo("AGENDA_RESOLVED");
+                assertThat(textLines(groups.get(0).path("lines")))
+                        .containsExactly("결정 문구 1", "결정 문구 2", "결정 문구 3", "결정 문구 4", "결정 문구 5");
+                assertThat(groups.get(1).path("kind").asText()).isEqualTo("SCHEDULE_CHANGED");
+                assertThat(groups.get(1).path("count").asLong()).isEqualTo(7);
+                assertThat(textLines(groups.get(1).path("lines")))
+                        .containsExactly(
+                                firstScheduleDate + " 일정 2건 변경",
+                                firstScheduleDate.plusDays(1) + " 일정 1건 변경",
+                                firstScheduleDate.plusDays(2) + " 일정 1건 변경",
+                                firstScheduleDate.plusDays(3) + " 일정 1건 변경",
+                                firstScheduleDate.plusDays(4) + " 일정 1건 변경");
+                assertThat(groups.get(2).path("kind").asText()).isEqualTo("AGENDA_OPENED");
+                assertThat(textLines(groups.get(2).path("lines"))).containsExactly("안건 문구 1");
+                assertThat(groups.get(3).path("kind").asText()).isEqualTo("PLACE_REGISTERED");
+                assertThat(groups.get(3).path("count").asLong()).isEqualTo(6);
+                assertThat(textLines(groups.get(3).path("lines")))
+                        .containsExactly("활성 장소 1", "활성 장소 2", "활성 장소 3", "활성 장소 4", "활성 장소 5");
+                assertThat(data.path("needsMyAction").has("surveyNotSubmitted")).isTrue();
+                assertThat(data.path("needsMyAction").has("unvotedAgendas")).isTrue();
                 assertThat(data.path("needsMyAction").path("surveyNotSubmitted").asBoolean())
                         .isTrue();
                 assertThat(data.path("needsMyAction").path("unvotedAgendas").isEmpty()).isTrue();
@@ -103,6 +197,7 @@ class SummaryApiIntegrationTest {
                                         .orElseThrow()
                                         .getLastSeenAt())
                         .isEqualTo(since);
+                assertThat(summaryStatementCount).isEqualTo(6);
             }
         }
 
@@ -213,6 +308,11 @@ class SummaryApiIntegrationTest {
     }
 
     private void saveChange(Room room, RoomMember actor, EventKind kind, String summary) {
+        saveChange(room, actor, kind, summary, null);
+    }
+
+    private void saveChange(
+            Room room, RoomMember actor, EventKind kind, String summary, Long placeId) {
         boolean placeRegistered = kind == EventKind.PLACE_REGISTERED;
         changeLogRepository.save(
                 ChangeLog.create(
@@ -220,10 +320,34 @@ class SummaryApiIntegrationTest {
                         actor,
                         placeRegistered ? EntityType.PLACE_CANDIDATE : EntityType.AGENDA,
                         // 지워진 장소의 등록 기록은 요약에서 빠지므로, 실제 후보를 저장하고 그 id로 남긴다
-                        placeRegistered ? savePlace(room, actor, summary).getId() : 1L,
+                        placeRegistered
+                                ? placeId == null
+                                        ? savePlace(room, actor, summary).getId()
+                                        : placeId
+                                : 1L,
                         kind,
                         ActionStatus.CREATE,
                         summary));
+    }
+
+    private void saveChangeAt(
+            Room room, RoomMember actor, EventKind kind, String summary, LocalDateTime createdAt) {
+        ChangeLog saved = saveChangeAndReturn(room, actor, kind, summary);
+        jdbcTemplate.update(
+                "update change_log set created_at = ? where id = ?", createdAt, saved.getId());
+    }
+
+    private ChangeLog saveChangeAndReturn(
+            Room room, RoomMember actor, EventKind kind, String summary) {
+        return changeLogRepository.save(
+                ChangeLog.create(
+                        room, actor, EntityType.AGENDA, 1L, kind, ActionStatus.CREATE, summary));
+    }
+
+    private List<String> textLines(JsonNode lines) {
+        List<String> values = new java.util.ArrayList<>();
+        lines.forEach(line -> values.add(line.asText()));
+        return values;
     }
 
     private PlaceCandidate savePlace(Room room, RoomMember suggestedBy, String name) {
