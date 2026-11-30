@@ -1,19 +1,19 @@
 # place — 장소 검색과 후보 보드
 
-Google Places로 장소를 검색하고, 방에 후보로 올리고, 멤버들이 "가고 싶어요"와 "별로예요"로 반응하게 한다. 후보는 반응 수에 따라 칸반 보드의 칸으로 나뉜다. 전원이 가고 싶다고 한 장소만 확정할 수 있고, 확정된 장소만 일정에 놓을 수 있다.
+Google Places로 장소를 검색하고, 방에 후보로 올리고, 멤버들이 "가고 싶어요"와 "별로예요"로 반응하게 한다. 후보는 반응 수에 따라 칸반 보드의 칸으로 나뉜다. 전원이 가고 싶다고 한 장소만 확정할 수 있고, 확정된 장소만 일정에 놓을 수 있다. 조율 방이 아닌 방(자유 방)에서는 올리는 순간 확정된다(ADR 0002).
 
 ## API
 
 | 메서드 | 경로 | 하는 일 |
 | --- | --- | --- |
 | GET | `/api/rooms/{roomId}/places/search` | 장소 검색 (여행지를 검색어 앞에 붙인다) |
-| POST | `/api/rooms/{roomId}/place-candidates` | 후보 등록 (등록한 사람의 "가고 싶어요"가 함께 남는다) |
+| POST | `/api/rooms/{roomId}/place-candidates` | 후보 등록 (등록한 사람의 "가고 싶어요"가 함께 남는다). 사용자별 1분 30회 |
 | GET | `/api/rooms/{roomId}/place-candidates` | 칸반 보드 |
 | GET | `/api/rooms/{roomId}/place-candidates/{placeId}` | 후보 상세와 멤버별 반응 |
 | PUT | `/api/rooms/{roomId}/place-candidates/{placeId}/reaction` | 반응 정하기·바꾸기 |
 | DELETE | `/api/rooms/{roomId}/place-candidates/{placeId}/reaction` | 반응 지우기 |
 | POST | `/api/rooms/{roomId}/place-candidates/{placeId}/confirm` | 확정 |
-| DELETE | `/api/rooms/{roomId}/place-candidates/{placeId}` | 후보 삭제 (확정 전만) |
+| DELETE | `/api/rooms/{roomId}/place-candidates/{placeId}` | 후보 삭제 (조율 방은 확정 전만, 그 밖의 방은 일정에 없는 곳만) |
 | GET | `/api/rooms/{roomId}/place-candidates/{placeId}/photo` | 장소 사진 (Google 사진 주소로 302) |
 | GET | `/api/rooms/{roomId}/place-candidates/{placeId}/comments` | 장소 코멘트 목록 |
 | POST | `/api/rooms/{roomId}/place-candidates/{placeId}/comments` | 장소 코멘트 작성 |
@@ -40,7 +40,11 @@ Google Places로 장소를 검색하고, 방에 후보로 올리고, 멤버들�
 2. 트랜잭션 밖에서 Google 상세를 조회한다.
 3. `TransactionTemplate` 안에서 방을 잠그고, 멤버와 상태, 한도(여행 일수 × 10), 중복을 다시 확인한 뒤 저장한다. Google을 기다리는 사이 상태가 바뀌었을 수 있기 때문이다.
 
-검색(`PlaceSearchService`)도 같은 이유로 트랜잭션을 걸지 않는다.
+검색(`PlaceSearchService`)도 같은 이유로 트랜잭션을 걸지 않는다. 올리기와 검색에는 모두 사용자별 1분 30회 제한(`@RateLimit`)이 있다. 둘 다 Google을 부르기 때문이다.
+
+### 조율 방이 아닌 방은 올리면 바로 확정이다
+
+조율 방이 아닌 방에는 전원 동의 절차가 없다. 3단계의 저장과 같은 트랜잭션에서 `candidate.confirm(clock)`을 불러, 응답의 칸이 `CONFIRMED`이고 `confirmedAt`이 있다. 올린 사람의 "가고 싶어요"는 그대로 남긴다. 반응과 확정 API는 고치지 않았다. 모든 장소가 이미 확정이라, 반응 API는 기존 규칙(`PLACE_ALREADY_CONFIRMED`)으로 막히고 확정 API는 이미 확정된 장소에 아무것도 바꾸지 않고 같은 응답(200)을 돌려준다.
 
 ### 칸은 저장하지 않고 매번 계산한다
 
@@ -52,7 +56,7 @@ Google Places로 장소를 검색하고, 방에 후보로 올리고, 멤버들�
 
 ### 삭제와 코멘트가 겹치는 경우
 
-확정된 장소는 일정 블록이 가리킬 수 있으므로 지우지 않는다. 확정 전 후보는 행을 완전히 지우기 때문에, 같은 장소를 다시 올리면 새 id가 생긴다. 코멘트 작성은 방을 잠그지 않는다. 대신 삭제할 때 후보 행을 `findByIdForUpdate`로 잠가서, 저장 중인 코멘트가 끝날 때까지 기다리게 한다. 그래도 삭제 직후 코멘트가 저장되려 하면 외래 키에 걸린다. `PlaceCandidateService.addComment`가 이때의 `DataIntegrityViolationException`을 500 대신 `PLACE_CANDIDATE_NOT_FOUND`로 바꿔 돌려준다.
+조율 방에서 확정된 장소는 일정 블록이 가리킬 수 있으므로 지우지 않는다. 조율 방이 아닌 방은 모든 장소가 확정이라 확정된 장소도 지울 수 있고, 대신 일정 블록이 가리키는지를 `ScheduleDayService.isPlaceInSchedule`로 직접 봐서 가리키면 `PLACE_IN_SCHEDULE`로 막는다. 일정 쓰기도 방을 잠그므로 확인한 뒤에 블록이 생기지 않는다. 확정 전 후보는 행을 완전히 지우기 때문에, 같은 장소를 다시 올리면 새 id가 생긴다. 코멘트 작성은 방을 잠그지 않는다. 대신 삭제할 때 후보 행을 `findByIdForUpdate`로 잠가서, 저장 중인 코멘트가 끝날 때까지 기다리게 한다. 그래도 삭제 직후 코멘트가 저장되려 하면 외래 키에 걸린다. `PlaceCandidateService.addComment`가 이때의 `DataIntegrityViolationException`을 500 대신 `PLACE_CANDIDATE_NOT_FOUND`로 바꿔 돌려준다.
 
 ## 다른 패키지와의 관계
 

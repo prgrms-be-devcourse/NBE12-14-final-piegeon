@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import world.chakchak.domain.agenda.entity.AgendaOption;
 import world.chakchak.domain.agenda.entity.AgendaSubject;
 import world.chakchak.domain.room.entity.RoomMember;
+import world.chakchak.domain.room.errorcode.RoomErrorCode;
 import world.chakchak.domain.room.service.RoomMemberService;
 import world.chakchak.domain.survey.dto.SurveyReportResponse;
 import world.chakchak.domain.survey.dto.SurveyReportResponse.ActPrefCount;
@@ -45,6 +46,10 @@ public class SurveyReportService {
      */
     public SurveyReportResponse getReport(Long roomId, Long userId) {
         RoomMember me = roomMemberService.getActiveMember(roomId, userId);
+        // 설문은 조율 방에만 있다. 자유 방에서 부르면 진행 중인 설문이 있는 것처럼 보이지 않게 막는다
+        if (!me.getRoom().isCoordinated()) {
+            throw new BusinessException(RoomErrorCode.ROOM_TYPE_NOT_SUPPORTED);
+        }
         LocalDateTime closedAt = me.getRoom().getSurveyClosedAt();
         if (closedAt == null) {
             throw new BusinessException(SurveyFetchErrorCode.SURVEY_NOT_CLOSED);
