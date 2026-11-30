@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import world.chakchak.IntegrationTest;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomStatus;
+import world.chakchak.domain.room.entity.RoomType;
 import world.chakchak.domain.room.repository.RoomRepository;
 
 @IntegrationTest
@@ -61,6 +62,18 @@ class RoomRepositoryTest {
                             clock));
         }
 
+        private Room saveRoom(LocalDate startDate, RoomType type) {
+            return roomRepository.saveAndFlush(
+                    Room.create(
+                            "스케줄러 대상",
+                            "부산",
+                            startDate,
+                            startDate.plusDays(1),
+                            UUID.randomUUID().toString().substring(0, 8),
+                            type,
+                            clock));
+        }
+
         // 다른 테스트가 남긴 방이 섞일 수 있어 이 테스트에서 만든 방만 확인한다
         @Nested
         @Transactional
@@ -86,6 +99,42 @@ class RoomRepositoryTest {
                 assertThat(roomIds)
                         .contains(overdue.getId())
                         .doesNotContain(closed.getId(), planning.getId(), atTally.getId());
+            }
+
+            @Test
+            @DisplayName("의견 기한이 없는 자유 방은 설문 마감 대상으로 찾지 않는다")
+            void excludesFreeRoomFromOpinionDeadline() {
+                Room free = saveRoom(LocalDate.now(clock).plusDays(30), RoomType.FREE);
+                LocalDateTime now = LocalDateTime.now(clock).plusDays(10);
+
+                List<Long> surveying =
+                        roomRepository.findRoomIdsPastOpinionDeadline(
+                                RoomStatus.SURVEYING, now, now.toLocalDate());
+                List<Long> planning =
+                        roomRepository.findRoomIdsPastOpinionDeadline(
+                                RoomStatus.PLANNING, now, now.toLocalDate());
+
+                assertThat(surveying).doesNotContain(free.getId());
+                assertThat(planning).doesNotContain(free.getId());
+            }
+
+            @Test
+            @DisplayName("설문 응답이 없어도 의견 기한이 없는 자유 방은 정리 대상으로 찾지 않고, 여행이 끝난 뒤에만 찾는다")
+            void selectsFreeRoomForCleanupOnlyAfterTrip() {
+                LocalDate start = LocalDate.now(clock).plusDays(30);
+                Room free = saveRoom(start, RoomType.FREE);
+                Room coordinated = saveRoom(start, RoomStatus.EXPIRED);
+                LocalDateTime farFuture = LocalDateTime.now(clock).plusYears(1);
+
+                List<Long> beforeTripEnds =
+                        roomRepository.findRoomIdsExpiredForCleanup(farFuture, start);
+                List<Long> afterTripEnds =
+                        roomRepository.findRoomIdsExpiredForCleanup(farFuture, start.plusDays(2));
+
+                assertThat(beforeTripEnds)
+                        .contains(coordinated.getId())
+                        .doesNotContain(free.getId());
+                assertThat(afterTripEnds).contains(free.getId());
             }
 
             @Test

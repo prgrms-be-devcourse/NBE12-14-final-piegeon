@@ -27,11 +27,24 @@
 | [`RoomSummaryService`](service/RoomSummaryService.java) | 비접속 요약. 일의 종류마다 최대 5줄로 묶는다 |
 | [`RoomCleanupScheduler`](service/RoomCleanupScheduler.java), [`RoomCleanupService`](service/RoomCleanupService.java) | 매일 새벽 3시, 오래된 방을 방마다 별도 트랜잭션으로 지운다. 설문 응답 없이 만료(EXPIRED)된 방은 의견 마감 7일 뒤, 모든 방은 여행 종료 14일 뒤 |
 
+## 방 종류
+
+방을 만들 때 방 종류(`RoomType`)를 정하고, 만든 뒤에는 바꾸지 않는다(ADR 0002). 방 만들기 요청의 `type`은 선택 값이고 없으면 조율 방이다.
+
+| | 조율 방 (`COORDINATED`) | 자유 방 (`FREE`) |
+| --- | --- | --- |
+| 처음 상태 | `SURVEYING` | `PLANNING` |
+| 의견 기한 | 생성 + 3일 | 없음 (`null`) |
+| 합류할 때 설문 | 최종 확정 전이면 요구 | 요구하지 않음 |
+
+자유 방은 `PLANNING`에서 움직이지 않는다. 상태를 보고 동작하는 코드(설문 마감, 안건 기한, 출발일 집계, 일정 보드)는 방 종류를 몰라도 맞게 동작한다. 방 종류는 `Room.isCoordinated()`로만 확인한다.
+
 ## 방의 진행 단계
 
 ```mermaid
 stateDiagram-v2
-    [*] --> SURVEYING: 방 생성
+    [*] --> SURVEYING: 조율 방 생성
+    [*] --> PLANNING: 자유 방 생성
     SURVEYING --> PLANNING: 예산·숙소·이동 강도 모두 결정
     SURVEYING --> EXPIRED: 의견 마감에 제출 0건, 또는 D-DAY까지 조율 실패
     PLANNING --> REVIEWING: 최종 확정 투표 열기
@@ -49,7 +62,7 @@ stateDiagram-v2
 
 ### 방 생성은 초대 코드 충돌을 재시도로 푼다
 
-초대 코드는 UUID 앞 8자리다. 겹치면 DB 유니크 제약(`uk_plan_room_invite_code`)에 걸리는데, 그때는 새 코드로 최대 10번까지 다시 시도한다. 방을 만들면 의견 마감 시각(생성 + 3일)이 정해지고, 여행 일수만큼 일정의 날(`ScheduleDay`)도 함께 만들어진다. 출발일은 24시간 뒤부터 1년 안이어야 하고, 여행은 최대 31일이다.
+초대 코드는 UUID 앞 8자리다. 겹치면 DB 유니크 제약(`uk_plan_room_invite_code`)에 걸리는데, 그때는 새 코드로 최대 10번까지 다시 시도한다. 조율 방을 만들면 의견 마감 시각(생성 + 3일)이 정해지고(자유 방은 없다), 여행 일수만큼 일정의 날(`ScheduleDay`)도 함께 만들어진다. 출발일은 24시간 뒤부터 1년 안이어야 하고, 여행은 최대 31일이다.
 
 ### 나가기는 순서가 중요하다
 
@@ -68,7 +81,7 @@ stateDiagram-v2
 
 ### 정리 대상은 `EXPIRED` 상태와 무관하다
 
-매일 지우는 방은 두 종류다. 의견 마감이 7일 넘게 지났는데 설문이 한 건도 없는 방, 그리고 여행이 끝난 지 14일이 넘은 방이다. `agenda_item`과 `agenda_option`은 서로를 외래 키로 가리키기 때문에, 지우기 전에 `resolved_option_id`를 먼저 비워 순환을 끊는다.
+매일 지우는 방은 두 종류다. 의견 마감이 7일 넘게 지났는데 설문이 한 건도 없는 방, 그리고 여행이 끝난 지 14일이 넘은 방이다. 의견 기한이 없는 자유 방은 앞의 조건에 걸리지 않고 뒤의 조건으로만 지워진다. `agenda_item`과 `agenda_option`은 서로를 외래 키로 가리키기 때문에, 지우기 전에 `resolved_option_id`를 먼저 비워 순환을 끊는다. 메모 보드(`memo_item`, `memo_category`)는 멤버를 가리키므로 `plan_room_member`보다 먼저, 메모부터 지운다. 빠뜨리면 외래 키 때문에 방 삭제가 실패한다.
 
 ## 다른 패키지와의 관계
 

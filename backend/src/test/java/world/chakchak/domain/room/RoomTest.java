@@ -10,8 +10,10 @@ import java.time.ZoneId;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomStatus;
+import world.chakchak.domain.room.entity.RoomType;
 
 class RoomTest {
 
@@ -55,6 +57,105 @@ class RoomTest {
                 "ABCD1234",
                 status,
                 Clock.fixed(NOW.atZone(SEOUL).toInstant(), SEOUL));
+    }
+
+    private static Room roomOf(RoomType type) {
+        return Room.create(
+                "여름 여행",
+                "부산",
+                LocalDate.of(2027, 7, 1),
+                LocalDate.of(2027, 7, 3),
+                "ABCD1234",
+                type,
+                Clock.fixed(NOW.atZone(SEOUL).toInstant(), SEOUL));
+    }
+
+    @Nested
+    class Create {
+
+        @Nested
+        class Success {
+
+            @Test
+            @DisplayName("조율 방은 SURVEYING으로 시작하고 의견 기한은 생성 시각 + 3일이다")
+            void startsCoordinatedRoomInSurveying() {
+                Room room = roomOf(RoomType.COORDINATED);
+
+                assertThat(room.getRoomType()).isEqualTo(RoomType.COORDINATED);
+                assertThat(room.isCoordinated()).isTrue();
+                assertThat(room.getStatus()).isEqualTo(RoomStatus.SURVEYING);
+                assertThat(room.getOpinionDeadlineAt()).isEqualTo(NOW.plusDays(3));
+            }
+
+            @Test
+            @DisplayName("자유 방은 설문 없이 PLANNING으로 시작하고 의견 기한이 없다")
+            void startsFreeRoomInPlanningWithoutDeadline() {
+                Room room = roomOf(RoomType.FREE);
+
+                assertThat(room.getRoomType()).isEqualTo(RoomType.FREE);
+                assertThat(room.isCoordinated()).isFalse();
+                assertThat(room.getStatus()).isEqualTo(RoomStatus.PLANNING);
+                assertThat(room.getOpinionDeadlineAt()).isNull();
+                assertThat(room.getSurveyClosedAt()).isNull();
+            }
+
+            @Test
+            @DisplayName("방 종류 없이(null) 만들면 조율 방이 아닌 방으로 잘못 만들지 않고 바로 실패한다")
+            void requiresRoomType() {
+                assertThatThrownBy(() -> roomOf(null)).isInstanceOf(NullPointerException.class);
+            }
+
+            @Test
+            @DisplayName("상태를 직접 정해 만든 방은 조율 방이다")
+            void treatsRoomCreatedWithStatusAsCoordinated() {
+                Room room = roomIn(RoomStatus.PLANNING);
+
+                assertThat(room.getRoomType()).isEqualTo(RoomType.COORDINATED);
+            }
+        }
+    }
+
+    @Nested
+    class Read {
+
+        @Nested
+        class Success {
+
+            @Test
+            @DisplayName("합류할 때 설문은 조율 방이면서 최종 확정 전일 때만 요구한다")
+            void requiresSurveyOnlyForCoordinatedRoomBeforeFinalized() {
+                Room surveying = roomIn(RoomStatus.SURVEYING);
+                Room finalized = roomIn(RoomStatus.FINALIZED);
+                Room free = roomOf(RoomType.FREE);
+
+                assertThat(surveying.isSurveyRequiredOnJoin()).isTrue();
+                assertThat(finalized.isSurveyRequiredOnJoin()).isFalse();
+                assertThat(free.isSurveyRequiredOnJoin()).isFalse();
+            }
+
+            @Test
+            @DisplayName("의견 기한이 없는 자유 방은 설문 마감 판정에서 아무것도 바꾸지 않는다")
+            void ignoresSurveyCloseForFreeRoom() {
+                Room room = roomOf(RoomType.FREE);
+
+                boolean closed = room.closeSurveyIfReady(1, 0, NOW.plusYears(1));
+
+                assertThat(closed).isFalse();
+                assertThat(room.getStatus()).isEqualTo(RoomStatus.PLANNING);
+            }
+
+            @Test
+            @DisplayName("의견 기한 없이 SURVEYING인 방(잘못 보정된 데이터)도 NPE 없이 마감 아님으로 본다")
+            void treatsMissingDeadlineAsNotPassed() {
+                Room room = roomOf(RoomType.FREE);
+                ReflectionTestUtils.setField(room, "status", RoomStatus.SURVEYING);
+
+                boolean closed = room.closeSurveyIfReady(2, 0, NOW.plusYears(1));
+
+                assertThat(closed).isFalse();
+                assertThat(room.getStatus()).isEqualTo(RoomStatus.SURVEYING);
+            }
+        }
     }
 
     @Nested

@@ -3,6 +3,7 @@ package world.chakchak.domain.room.dto;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import world.chakchak.domain.room.entity.RoomStatus;
+import world.chakchak.domain.room.entity.RoomType;
 
 public record RoomSummaryResponse(
         Long roomId,
@@ -10,6 +11,7 @@ public record RoomSummaryResponse(
         String destination,
         LocalDate startDate,
         LocalDate endDate,
+        RoomType type,
         RoomStatus status,
         long memberCount,
         LocalDateTime opinionDeadlineAt,
@@ -21,6 +23,7 @@ public record RoomSummaryResponse(
             String destination,
             LocalDate startDate,
             LocalDate endDate,
+            RoomType type,
             RoomStatus status,
             Long memberCount,
             Long surveyResponseCount,
@@ -31,6 +34,7 @@ public record RoomSummaryResponse(
                 destination,
                 startDate,
                 endDate,
+                type,
                 status,
                 memberCount,
                 opinionDeadlineAt,

@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomStatus;
+import world.chakchak.domain.room.entity.RoomType;
 
 public record RoomDetailResponse(
         Long roomId,
@@ -13,6 +14,7 @@ public record RoomDetailResponse(
         LocalDate startDate,
         LocalDate endDate,
         String inviteCode,
+        RoomType type,
         RoomStatus status,
         boolean readOnly,
         LocalDateTime opinionDeadlineAt,
@@ -34,6 +36,7 @@ public record RoomDetailResponse(
                 room.getStartDate(),
                 room.getEndDate(),
                 room.getInviteCode(),
+                room.getRoomType(),
                 room.getStatus(),
                 room.getStatus() == RoomStatus.FINALIZED,
                 room.getOpinionDeadlineAt(),

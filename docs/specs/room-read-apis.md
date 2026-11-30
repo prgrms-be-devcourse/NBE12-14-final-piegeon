@@ -8,6 +8,7 @@
 - 성공 응답은 기존 `ApiResponse` 형식을 사용한다. `message`는 생략한다.
 - 방에 대한 GET 조회는 멤버의 마지막 확인 시각을 갱신하지 않는다. 마지막 확인 시각은 H-03 `POST /api/rooms/{roomId}/seen`에서 `seenUntil`을 기준으로 갱신한다.
 - 방 상태 타입은 기존 `RoomStatus`를 사용한다.
+- 방 종류는 `type`(`RoomType`)으로 준다. 조율 방은 `COORDINATED`, 자유 방은 `FREE`다. 조율 방이 아닌 방은 의견 기한이 없어 `opinionDeadlineAt`이 `null`이다. (ADR 0002)
 
 ## R-02 내 방 목록
 
@@ -31,6 +32,7 @@
         "destination": "부산",
         "startDate": "2026-12-24",
         "endDate": "2026-12-26",
+        "type": "COORDINATED",
         "status": "PLANNING",
         "memberCount": 4,
         "opinionDeadlineAt": "2026-11-19T21:00:00",
@@ -53,6 +55,7 @@ public record RoomListResponse(List<RoomSummaryResponse> rooms) {
             String destination,
             LocalDate startDate,
             LocalDate endDate,
+            RoomType type,
             RoomStatus status,
             int memberCount,
             LocalDateTime opinionDeadlineAt,
@@ -81,6 +84,7 @@ public record RoomListResponse(List<RoomSummaryResponse> rooms) {
     "startDate": "2026-12-24",
     "endDate": "2026-12-26",
     "inviteCode": "K7MP2QXR",
+    "type": "COORDINATED",
     "status": "PLANNING",
     "readOnly": false,
     "opinionDeadlineAt": "2026-11-19T21:00:00",
