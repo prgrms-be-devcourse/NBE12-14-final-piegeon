@@ -40,6 +40,7 @@ import world.chakchak.domain.comment.service.CommentService;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomMember;
 import world.chakchak.domain.room.entity.RoomStatus;
+import world.chakchak.domain.room.errorcode.RoomErrorCode;
 import world.chakchak.domain.room.service.RoomMemberService;
 import world.chakchak.domain.room.service.RoomService;
 import world.chakchak.domain.survey.entity.SurveyResponse;
@@ -805,6 +806,10 @@ public class AgendaService {
         Room room = roomService.getForUpdate(roomId);
         LocalDateTime now = LocalDateTime.now(clock);
         RoomMember me = roomMemberService.getActiveMember(roomId, userId);
+        // 안건은 조율 방에만 있다
+        if (!room.isCoordinated()) {
+            throw new BusinessException(RoomErrorCode.ROOM_TYPE_NOT_SUPPORTED);
+        }
         // 설문 마감 전에는 열지 않는다. 설문 0건으로 방이 만료될 때 투표 중인 자유 안건이 남지 않게 한다
         boolean resolving =
                 room.getStatus() == RoomStatus.SURVEYING && room.getSurveyClosedAt() != null;
@@ -869,6 +874,10 @@ public class AgendaService {
         Room room = roomService.getForUpdate(roomId);
         LocalDateTime now = LocalDateTime.now(clock);
         RoomMember me = roomMemberService.getActiveMember(roomId, userId);
+        // 조율 방이 아닌 방은 일정 확정 단계가 없다. 열면 방이 REVIEWING으로 넘어가 모두의 일정이 잠긴다
+        if (!room.isCoordinated()) {
+            throw new BusinessException(RoomErrorCode.ROOM_TYPE_NOT_SUPPORTED);
+        }
         if (room.getStatus() != RoomStatus.PLANNING) {
             throw new BusinessException(CommonErrorCode.INVALID_STATUS);
         }

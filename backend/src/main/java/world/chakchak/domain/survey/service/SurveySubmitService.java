@@ -10,6 +10,7 @@ import world.chakchak.domain.agenda.service.AgendaService;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomMember;
 import world.chakchak.domain.room.entity.RoomStatus;
+import world.chakchak.domain.room.errorcode.RoomErrorCode;
 import world.chakchak.domain.room.service.RoomMemberService;
 import world.chakchak.domain.room.service.RoomService;
 import world.chakchak.domain.survey.dto.SubmitSurveyRequest;
@@ -32,6 +33,10 @@ public class SurveySubmitService {
     public SubmitSurveyResponse submit(Long roomId, Long userId, SubmitSurveyRequest request) {
         Room room = roomService.getForUpdate(roomId);
         RoomMember member = roomMemberService.getActiveMember(roomId, userId);
+        // 설문은 조율 방에만 있다
+        if (!room.isCoordinated()) {
+            throw new BusinessException(RoomErrorCode.ROOM_TYPE_NOT_SUPPORTED);
+        }
         if (room.getStatus() == RoomStatus.FINALIZED || room.getStatus() == RoomStatus.EXPIRED) {
             throw new BusinessException(CommonErrorCode.INVALID_STATUS);
         }
