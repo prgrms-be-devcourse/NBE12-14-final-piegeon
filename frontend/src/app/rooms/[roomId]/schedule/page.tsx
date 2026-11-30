@@ -51,9 +51,9 @@ type Drag =
 
 export default function SchedulePage() {
   const { roomId, room, reloadRoom } = useRoom();
-  const board = useApi(`schedule:${roomId}`, () => api.schedule(roomId), { live: true });
-  const places = useApi(`board:${roomId}`, () => api.placeBoard(roomId), { live: true });
-  const agendas = useApi(`agendas:${roomId}`, () => api.agendas(roomId), { live: true });
+  const board = useApi(`schedule:${roomId}`, () => api.schedule(roomId), { live: true, topic: topics.schedule });
+  const places = useApi(`board:${roomId}`, () => api.placeBoard(roomId), { live: true, topic: topics.places });
+  const agendas = useApi(`agendas:${roomId}`, () => api.agendas(roomId), { live: true, topic: topics.agendas });
   const [dayIndex, setDayIndex] = useState(1);
   const [notice, setNotice] = useState<{ kind: "err" | "warn" | "ok"; text: React.ReactNode } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -136,7 +136,7 @@ export default function SchedulePage() {
       if ("warnings" in res && res.warnings?.includes("TIME_ORDER_MISMATCH")) {
         setNotice({ kind: "warn", text: "이 블록의 시간이 앞뒤 블록과 순서가 맞지 않아요. 저장은 됐어요." });
       }
-      requestRefresh();
+      // 일정은 응답으로 바꿨고, 일정 편집은 다른 화면 데이터를 바꾸지 않는다. 활동 기록은 이 변경의 실시간 소식이 갱신한다
       return true;
     } catch (e) {
       if (e instanceof ApiError && e.code === "SCHEDULE_VERSION_CONFLICT") {

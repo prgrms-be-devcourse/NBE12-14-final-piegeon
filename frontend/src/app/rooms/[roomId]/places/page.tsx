@@ -18,7 +18,7 @@ const COLUMNS: { stage: PlaceStage; title: string; desc: string }[] = [
 
 export default function PlacesPage() {
   const { roomId, room } = useRoom();
-  const board = useApi(`board:${roomId}`, () => api.placeBoard(roomId), { live: true });
+  const board = useApi(`board:${roomId}`, () => api.placeBoard(roomId), { live: true, topic: topics.places });
   const [selected, setSelected] = useState<number | null>(null);
   const editable = room.status === "PLANNING";
   const candidates = board.data?.candidates ?? [];

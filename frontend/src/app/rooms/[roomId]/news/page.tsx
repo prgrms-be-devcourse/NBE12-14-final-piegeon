@@ -5,12 +5,12 @@ import { useRoom } from "@/components/room";
 import { Avatar, Loading, Notice } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 import { feedTime, nowKst } from "@/lib/format";
-import { useApi } from "@/lib/hooks";
+import { topics, useApi } from "@/lib/hooks";
 import type { ChangeLogItemResponse } from "@/lib/types";
 
 export default function NewsPage() {
   const { roomId } = useRoom();
-  const first = useApi(`logs:${roomId}`, () => api.changeLogs(roomId, null, 30), { live: true });
+  const first = useApi(`logs:${roomId}`, () => api.changeLogs(roomId, null, 30), { live: true, topic: topics.logs });
   const [older, setOlder] = useState<ChangeLogItemResponse[]>([]);
   const [cursor, setCursor] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);

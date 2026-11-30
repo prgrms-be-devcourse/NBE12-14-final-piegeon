@@ -6,7 +6,7 @@ import { useRoom } from "@/components/room";
 import { Avatar, Faces, Notice } from "@/components/ui";
 import { ApiError, api, errorMessage } from "@/lib/api";
 import { addDays, dateTimeLabel, feedTime, nowKst, remaining } from "@/lib/format";
-import { requestRefresh, topics, useApi } from "@/lib/hooks";
+import { requestRefresh, roomTopics, topics, useApi } from "@/lib/hooks";
 import type { AgendaDetailResponse, AgendaListItem, CommentResponse } from "@/lib/types";
 
 const BUDGET_MAX = 99_999_999;
@@ -65,7 +65,7 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
       const next = await action();
       if (next) detail.setData(next);
       // 이 카드는 응답으로 바꿨으니 목록 같은 화면 공통 데이터만 다시 부른다. 다른 카드는 건드리지 않는다
-      requestRefresh([]);
+      requestRefresh(roomTopics);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
