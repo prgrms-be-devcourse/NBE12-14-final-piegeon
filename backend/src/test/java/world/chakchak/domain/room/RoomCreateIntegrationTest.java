@@ -22,6 +22,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import world.chakchak.IntegrationTest;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomMember;
+import world.chakchak.domain.room.entity.RoomStatus;
+import world.chakchak.domain.room.entity.RoomType;
 import world.chakchak.domain.room.repository.RoomMemberRepository;
 import world.chakchak.domain.room.repository.RoomRepository;
 import world.chakchak.domain.user.repository.UserRepository;
@@ -62,6 +64,7 @@ class RoomCreateIntegrationTest {
                         .contains("여행방을 만들었습니다.")
                         .contains("\"name\":\"여름 여행\"")
                         .contains("\"destination\":\"부산\"")
+                        .contains("\"type\":\"COORDINATED\"")
                         .contains("\"status\":\"SURVEYING\"")
                         .contains("\"surveyClosedAt\":null")
                         .contains("\"finalizedAt\":null")
@@ -70,6 +73,7 @@ class RoomCreateIntegrationTest {
                 assertThat(response.body()).containsPattern("\"inviteCode\":\"[a-f0-9]{8}\"");
 
                 Room room = roomFromResponse(response.body());
+                assertThat(room.getRoomType()).isEqualTo(RoomType.COORDINATED);
                 assertThat(room.getName()).isEqualTo("여름 여행");
                 assertThat(room.getDestination()).isEqualTo("부산");
                 assertThat(
@@ -100,6 +104,60 @@ class RoomCreateIntegrationTest {
                                 Long.class,
                                 room.getId());
                 assertThat(versions).hasSize(31).containsOnly(0L);
+            }
+
+            @Test
+            @DisplayName("방 종류를 조율 방으로 보내면 설문 단계와 의견 기한으로 만들어진다")
+            void createsCoordinatedRoomWhenTypeGiven() throws java.lang.Exception {
+                String cookie = login(uniqueEmail());
+                LocalDate start = LocalDate.now(ZoneId.of("Asia/Seoul")).plusDays(5);
+
+                HttpResponse<String> response =
+                        post(
+                                "/api/rooms",
+                                requestBody("조율 여행", "부산", start, start, "COORDINATED"),
+                                cookie);
+
+                assertThat(response.statusCode()).isEqualTo(201);
+                assertThat(response.body())
+                        .contains("\"type\":\"COORDINATED\"")
+                        .contains("\"status\":\"SURVEYING\"");
+                Room room = roomFromResponse(response.body());
+                assertThat(room.getRoomType()).isEqualTo(RoomType.COORDINATED);
+                assertThat(room.getStatus()).isEqualTo(RoomStatus.SURVEYING);
+                assertThat(room.getOpinionDeadlineAt()).isNotNull();
+            }
+
+            @Test
+            @DisplayName("자유 방은 설문 없이 계획 단계로 만들어지고 의견 기한이 없다")
+            void createsFreeRoomInPlanning() throws java.lang.Exception {
+                String cookie = login(uniqueEmail());
+                LocalDate start = LocalDate.now(ZoneId.of("Asia/Seoul")).plusDays(5);
+
+                HttpResponse<String> response =
+                        post(
+                                "/api/rooms",
+                                requestBody("자유 여행", "부산", start, start.plusDays(1), "FREE"),
+                                cookie);
+
+                assertThat(response.statusCode()).isEqualTo(201);
+                assertThat(response.body())
+                        .contains("\"code\":\"ROOM_CREATED\"")
+                        .contains("\"type\":\"FREE\"")
+                        .contains("\"status\":\"PLANNING\"")
+                        .contains("\"opinionDeadlineAt\":null");
+                Room room = roomFromResponse(response.body());
+                assertThat(room.getRoomType()).isEqualTo(RoomType.FREE);
+                assertThat(room.getStatus()).isEqualTo(RoomStatus.PLANNING);
+                assertThat(room.getOpinionDeadlineAt()).isNull();
+                assertThat(roomMemberRepository.findAllByRoom_IdAndLeftAtIsNull(room.getId()))
+                        .hasSize(1);
+                assertThat(
+                                jdbcTemplate.queryForList(
+                                        "select day_index from schedule_day where plan_room_id = ? order by day_index",
+                                        Integer.class,
+                                        room.getId()))
+                        .containsExactly(1, 2);
             }
 
             @Test
@@ -249,6 +307,21 @@ class RoomCreateIntegrationTest {
             }
 
             @Test
+            @DisplayName("없는 방 종류를 보내면 INVALID_INPUT이고 방을 만들지 않는다")
+            void rejectsUnknownRoomType() throws java.lang.Exception {
+                String cookie = login(uniqueEmail());
+                LocalDate start = LocalDate.now(ZoneId.of("Asia/Seoul")).plusDays(5);
+                long roomCountBefore = roomRepository.count();
+
+                HttpResponse<String> response =
+                        post("/api/rooms", requestBody("여행", "서울", start, start, "GROUP"), cookie);
+
+                assertThat(response.statusCode()).isEqualTo(400);
+                assertThat(response.body()).contains("INVALID_INPUT");
+                assertThat(roomRepository.count()).isEqualTo(roomCountBefore);
+            }
+
+            @Test
             @DisplayName("멤버 생성에 실패하면 방과 일정도 저장하지 않는다")
             void rollsBackRoomWhenCreatorCannotBeSaved() throws java.lang.Exception {
                 String email = uniqueEmail();
@@ -317,6 +390,21 @@ class RoomCreateIntegrationTest {
                 + start
                 + "\",\"endDate\":\""
                 + end
+                + "\"}";
+    }
+
+    private String requestBody(
+            String name, String destination, LocalDate start, LocalDate end, String type) {
+        return "{\"name\":\""
+                + name
+                + "\",\"destination\":\""
+                + destination
+                + "\",\"startDate\":\""
+                + start
+                + "\",\"endDate\":\""
+                + end
+                + "\",\"type\":\""
+                + type
                 + "\"}";
     }
 

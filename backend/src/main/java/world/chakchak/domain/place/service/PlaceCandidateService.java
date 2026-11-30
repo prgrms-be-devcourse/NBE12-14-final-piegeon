@@ -47,6 +47,7 @@ import world.chakchak.domain.room.entity.RoomMember;
 import world.chakchak.domain.room.entity.RoomStatus;
 import world.chakchak.domain.room.service.RoomMemberService;
 import world.chakchak.domain.room.service.RoomService;
+import world.chakchak.domain.schedule.service.ScheduleDayService;
 import world.chakchak.global.error.BusinessException;
 import world.chakchak.global.error.CommonErrorCode;
 
@@ -77,6 +78,7 @@ public class PlaceCandidateService {
     private final PlaceReactionRepository placeReactionRepository;
     private final CommentService commentService;
     private final ChangeLogService changeLogService;
+    private final ScheduleDayService scheduleDayService;
     // 변경 기록에 남기지 않는 실시간 소식(반응)을 보낸다. 커밋된 뒤에 SSE로 나간다 (ChangeLogStreamListener)
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
@@ -88,6 +90,8 @@ public class PlaceCandidateService {
 
     /**
      * 장소 후보를 등록하고, 올린 사람의 "가고 싶어요"를 함께 남긴다. (P-02)
+     *
+     * <p>조율 방이 아닌 방은 전원 동의 없이 같은 트랜잭션에서 바로 확정해서, 올리자마자 일정에 넣을 수 있다. (ADR 0002)
      *
      * <p>@Transactional을 붙이지 않는다. Google 조회까지 트랜잭션에 넣으면 외부 API를 기다리는 동안 방 잠금을 잡고 있게 된다. 그래서 멤버·방
      * 상태를 짧은 읽기 트랜잭션으로 먼저 확인하고, 통과한 요청만 Google을 부른 뒤, 잠금부터 저장까지를 TransactionTemplate으로 묶는다. 먼저 확인하지
@@ -169,6 +173,10 @@ public class PlaceCandidateService {
                                 member));
         placeReactionRepository.save(
                 PlaceReaction.create(candidate, member, PlaceReactionType.WANT));
+        // 조율 방이 아닌 방은 동의 절차가 없다. 올린 순간 확정이다
+        if (!room.isCoordinated()) {
+            candidate.confirm(clock);
+        }
 
         // 예: "광장시장: 후보로 올라왔어요". 기록이 남으면 커밋 뒤 activity로 방 전원에게 간다
         changeLogService.record(
@@ -193,7 +201,7 @@ public class PlaceCandidateService {
                 candidate.getPlaceType(),
                 PlaceDetailResponse.CategoryLabel.of(
                         PlaceCategory.fromGoogleType(candidate.getPlaceType())),
-                PlaceStage.of(false, 1, activeMemberCount),
+                PlaceStage.of(candidate.isConfirmed(), 1, activeMemberCount),
                 1,
                 List.of(me),
                 0,
@@ -350,20 +358,20 @@ public class PlaceCandidateService {
     }
 
     /**
-     * 장소 후보를 지운다. 방 멤버 누구나 지울 수 있고, 확정 전인 장소만 지울 수 있다. (P-07)
+     * 장소 후보를 지운다. 방 멤버 누구나 지울 수 있다. 조율 방은 확정 전인 장소만, 조율 방이 아닌 방은 일정에 들어 있지 않은 장소만 지울 수 있다. (P-07)
      *
      * <p>완전히 지우므로 같은 장소를 다시 올릴 수 있다. 반응과 코멘트가 후보를 가리키고 있어서 그것부터 지운다.
      *
      * @throws BusinessException 방이 없으면 ROOM_NOT_FOUND, 활동 멤버가 아니면 FORBIDDEN, 방이 PLANNING이 아니면
-     *     INVALID_STATUS, 없거나 다른 방의 후보면 PLACE_CANDIDATE_NOT_FOUND, 확정된 후보면 PLACE_ALREADY_CONFIRMED
+     *     INVALID_STATUS, 없거나 다른 방의 후보면 PLACE_CANDIDATE_NOT_FOUND, 조율 방에서 확정된 후보면
+     *     PLACE_ALREADY_CONFIRMED, 조율 방이 아닌 방에서 일정 블록이 가리키는 후보면 PLACE_IN_SCHEDULE
      */
     @Transactional
     public void delete(Long roomId, Long placeId, Long userId) {
         // 반드시 첫 쿼리. 지우는 동안 다른 사람이 반응을 누르거나 확정하지 못하게 한 사람씩 처리한다
         Room room = roomService.getForUpdate(roomId);
         RoomMember me = roomMemberService.getActiveMember(roomId, userId);
-        // 확정된 장소는 일정 블록이 가리킬 수 있어서 지우지 않는다. 그래서 확정 전 후보는 일정에서 쓰이지 않는다
-        PlaceCandidate candidate = getReactableCandidate(room, placeId);
+        PlaceCandidate candidate = getDeletableCandidate(room, placeId);
         // 코멘트 작성은 방을 잠그지 않는다. 후보 행을 잠가서, 저장 중인 코멘트는 끝날 때까지 기다리고
         // 잠근 뒤에 오는 코멘트는 삭제가 끝날 때까지 기다리게 한다
         placeCandidateRepository.findByIdForUpdate(candidate.getId());
@@ -518,6 +526,23 @@ public class PlaceCandidateService {
         PlaceCandidate candidate = getCandidateInRoom(room.getId(), placeId);
         if (candidate.isConfirmed()) {
             throw new BusinessException(PlaceErrorCode.PLACE_ALREADY_CONFIRMED);
+        }
+        return candidate;
+    }
+
+    // 지울 수 있는 후보. 잠금 안에서 확인한다.
+    // 조율 방은 확정된 장소를 지우지 않는다. 확정된 장소는 일정 블록이 가리킬 수 있고, 확정 전 후보는 일정에서 쓰이지 않는다.
+    // 조율 방이 아닌 방은 모든 장소가 확정이라, 일정 블록이 가리키는지를 직접 본다. 일정 쓰기도 방을 잠그므로 확인 뒤에 블록이 생기지 않는다
+    private PlaceCandidate getDeletableCandidate(Room room, Long placeId) {
+        if (room.isCoordinated()) {
+            return getReactableCandidate(room, placeId);
+        }
+        if (room.getStatus() != RoomStatus.PLANNING) {
+            throw new BusinessException(CommonErrorCode.INVALID_STATUS);
+        }
+        PlaceCandidate candidate = getCandidateInRoom(room.getId(), placeId);
+        if (scheduleDayService.isPlaceInSchedule(candidate.getId())) {
+            throw new BusinessException(PlaceErrorCode.PLACE_IN_SCHEDULE);
         }
         return candidate;
     }

@@ -12,7 +12,9 @@ import java.time.LocalDate;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
 import world.chakchak.IntegrationTest;
 
 @IntegrationTest
@@ -24,6 +26,8 @@ class SurveySubmitApiIntegrationTest {
                     + "\"actPrefs\":[\"FOOD\",\"NATURE\"],\"avoidNote\":\"장거리 걷기\"}";
 
     @LocalServerPort private int port;
+
+    @Autowired private JdbcTemplate jdbcTemplate;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -181,7 +185,56 @@ class SurveySubmitApiIntegrationTest {
         assertThat(mine.path("pace").path("value").asText()).isEqualTo("HURRY");
     }
 
+    @Test
+    @DisplayName("조율 방이 아닌 방에서 설문을 제출하면 409 ROOM_TYPE_NOT_SUPPORTED이고 설문 응답이 저장되지 않는다")
+    void rejectsSurveyInNonCoordinatedRoom() throws Exception {
+        assertSurveyRejected(fixture("FREE"));
+    }
+
+    @Test
+    @DisplayName("조율 방이 아닌 방에서 설문 현황·내 설문·설문 리포트를 조회하면 409 ROOM_TYPE_NOT_SUPPORTED다")
+    void rejectsSurveyReadsInNonCoordinatedRoom() throws Exception {
+        Fixture fixture = fixture("FREE");
+        for (String path :
+                new String[] {
+                    "/api/rooms/" + fixture.roomId() + "/surveys/status",
+                    surveyPath(fixture.roomId()) + "/me",
+                    surveyPath(fixture.roomId()) + "/report"
+                }) {
+            HttpResponse<String> response = get(path, fixture.cookie());
+
+            assertThat(response.statusCode()).as(path).isEqualTo(409);
+            assertThat(response.body()).contains("\"code\":\"ROOM_TYPE_NOT_SUPPORTED\"");
+        }
+    }
+
+    private void assertSurveyRejected(Fixture fixture) throws Exception {
+        String planningBody = "{\"actPrefs\":[\"FOOD\"],\"avoidNote\":\"없음\"}";
+
+        HttpResponse<String> withoutCoordination =
+                post(surveyPath(fixture.roomId()), planningBody, fixture.cookie());
+        HttpResponse<String> fullSurvey =
+                post(surveyPath(fixture.roomId()), SURVEY_BODY, fixture.cookie());
+
+        assertThat(withoutCoordination.statusCode()).isEqualTo(409);
+        assertThat(withoutCoordination.body()).contains("\"code\":\"ROOM_TYPE_NOT_SUPPORTED\"");
+        assertThat(fullSurvey.statusCode()).isEqualTo(409);
+        assertThat(fullSurvey.body()).contains("\"code\":\"ROOM_TYPE_NOT_SUPPORTED\"");
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "select count(*) from survey_response where plan_room_member_id in"
+                                        + " (select id from plan_room_member where plan_room_id = ?)",
+                                Long.class,
+                                fixture.roomId()))
+                .isZero();
+    }
+
     private Fixture fixture() throws Exception {
+        return fixture(null);
+    }
+
+    // type이 null이면 방 종류를 보내지 않는다
+    private Fixture fixture(String type) throws Exception {
         String email = "survey-submit-" + UUID.randomUUID() + "@test.com";
         String cookie = authenticatedCookie(email);
         LocalDate startDate = LocalDate.now().plusDays(14);
@@ -190,7 +243,9 @@ class SurveySubmitApiIntegrationTest {
                         + startDate
                         + "\",\"endDate\":\""
                         + startDate.plusDays(2)
-                        + "\"}";
+                        + "\""
+                        + (type == null ? "" : ",\"type\":\"" + type + "\"")
+                        + "}";
         HttpResponse<String> created = post("/api/rooms", roomBody, cookie);
         assertThat(created.statusCode()).isEqualTo(201);
         JsonNode data = objectMapper.readTree(created.body()).path("data");

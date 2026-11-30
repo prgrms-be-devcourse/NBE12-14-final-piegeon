@@ -98,6 +98,6 @@ class RoomServiceTest {
                         mock(ChangeLogService.class),
                         CLOCK,
                         mock(PlatformTransactionManager.class));
-        service.create(1L, new CreateRoomRequest("여행", "서울", startDate, endDate));
+        service.create(1L, new CreateRoomRequest("여행", "서울", startDate, endDate, null));
     }
 }

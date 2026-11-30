@@ -93,6 +93,7 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
                 room.destination,
                 room.startDate,
                 room.endDate,
+                room.roomType,
                 room.status,
                 count(activeMember.id),
                 count(surveyResponse.id),
@@ -112,6 +113,7 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
                 room.destination,
                 room.startDate,
                 room.endDate,
+                room.roomType,
                 room.status,
                 room.opinionDeadlineAt
             order by room.startDate asc, room.id asc

@@ -60,6 +60,7 @@ import world.chakchak.domain.place.service.PlaceSearchClient;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomMember;
 import world.chakchak.domain.room.entity.RoomStatus;
+import world.chakchak.domain.room.entity.RoomType;
 import world.chakchak.domain.room.repository.RoomMemberRepository;
 import world.chakchak.domain.room.repository.RoomRepository;
 import world.chakchak.domain.user.entity.User;
@@ -129,6 +130,41 @@ class PlaceCandidateServiceTest {
                 assertThat(reactions).hasSize(1);
                 assertThat(reactions.getFirst().getMember().getId()).isEqualTo(member.getId());
                 assertThat(reactions.getFirst().isWant()).isTrue();
+            }
+
+            @Test
+            @DisplayName("조율 방이 아닌 방에서 올린 장소는 바로 확정되어 CONFIRMED이고 확정 시각이 있다")
+            void confirmsOnRegisterInNonCoordinatedRoom() {
+                Room room =
+                        saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3), RoomType.FREE);
+                RoomMember minsu = saveMember(room, "민수");
+                saveMember(room, "지영");
+
+                PlaceCandidateItem item = register(minsu, "place-1");
+
+                assertThat(item.stage()).isEqualTo(PlaceStage.CONFIRMED);
+                assertThat(item.confirmedAt()).isNotNull();
+                PlaceCandidate saved =
+                        placeCandidateRepository.findById(item.placeId()).orElseThrow();
+                assertThat(saved.isConfirmed()).isTrue();
+                assertThat(saved.getConfirmedAt()).isEqualTo(item.confirmedAt());
+                // 올린 사람의 가고 싶어요는 지금처럼 함께 남는다
+                assertThat(reactionsOf(item.placeId())).hasSize(1);
+                assertThat(registerLogCount(room)).isEqualTo(1);
+            }
+
+            @Test
+            @DisplayName("조율 방에서 올린 장소는 확정되지 않는다")
+            void doesNotConfirmOnRegisterInCoordinatedRoom() {
+                Room room = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3));
+                RoomMember minsu = saveMember(room, "민수");
+
+                PlaceCandidateItem item = register(minsu, "place-1");
+
+                assertThat(item.stage()).isEqualTo(PlaceStage.FULL);
+                assertThat(item.confirmedAt()).isNull();
+                assertThat(placeCandidateRepository.findById(item.placeId()).orElseThrow())
+                        .returns(false, PlaceCandidate::isConfirmed);
             }
 
             @Test
@@ -1120,6 +1156,23 @@ class PlaceCandidateServiceTest {
             }
 
             @Test
+            @DisplayName("조율 방이 아닌 방에서는 일정에 넣지 않은 확정된 장소를 지울 수 있다")
+            void deletesConfirmedPlaceInNonCoordinatedRoom() {
+                Room room =
+                        saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3), RoomType.FREE);
+                RoomMember minsu = saveMember(room, "민수");
+                long placeId = register(minsu, "place-1").placeId();
+                assertThat(placeCandidateRepository.findById(placeId).orElseThrow().isConfirmed())
+                        .isTrue();
+
+                pressDelete(minsu, placeId);
+
+                assertThat(placeCandidateRepository.findById(placeId)).isEmpty();
+                assertThat(reactionsOf(placeId)).isEmpty();
+                assertThat(deleteLogs(room)).containsExactly("광장시장: 삭제됐어요");
+            }
+
+            @Test
             @DisplayName("다른 사람이 코멘트를 저장하는 중에 지우면, 저장이 끝나길 기다렸다가 그 코멘트까지 지운다")
             void waitsForCommentBeingSaved() throws java.lang.Exception {
                 Room room = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3));
@@ -1225,6 +1278,26 @@ class PlaceCandidateServiceTest {
                                 e ->
                                         assertThat(e.getErrorCode())
                                                 .isEqualTo(PlaceErrorCode.PLACE_ALREADY_CONFIRMED));
+                assertThat(placeCandidateRepository.findById(placeId)).isPresent();
+                assertThat(reactionsOf(placeId)).hasSize(1);
+                assertThat(deleteLogs(room)).isEmpty();
+            }
+
+            @Test
+            @DisplayName("조율 방이 아닌 방에서 일정 블록이 가리키는 장소를 지우면 PLACE_IN_SCHEDULE이고 장소는 남는다")
+            void rejectsPlaceInScheduleInNonCoordinatedRoom() {
+                Room room =
+                        saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3), RoomType.FREE);
+                RoomMember minsu = saveMember(room, "민수");
+                long placeId = register(minsu, "place-1").placeId();
+                putInSchedule(room, placeId);
+
+                assertThatThrownBy(() -> pressDelete(minsu, placeId))
+                        .isInstanceOfSatisfying(
+                                BusinessException.class,
+                                e ->
+                                        assertThat(e.getErrorCode())
+                                                .isEqualTo(PlaceErrorCode.PLACE_IN_SCHEDULE));
                 assertThat(placeCandidateRepository.findById(placeId)).isPresent();
                 assertThat(reactionsOf(placeId)).hasSize(1);
                 assertThat(deleteLogs(room)).isEmpty();
@@ -1586,6 +1659,38 @@ class PlaceCandidateServiceTest {
         }
     }
 
+    // 이 방의 등록 이력 수
+    private long registerLogCount(Room room) {
+        return jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM change_log WHERE plan_room_id = ?"
+                        + " AND event_kind = 'PLACE_REGISTERED'",
+                Long.class,
+                room.getId());
+    }
+
+    // 1일차를 만들고 그날에 이 장소를 블록으로 놓는다
+    private void putInSchedule(Room room, long placeId) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        jdbcTemplate.update(
+                "INSERT INTO schedule_day (plan_room_id, day_index, version, created_at, modified_at)"
+                        + " VALUES (?, 1, 0, ?, ?)",
+                room.getId(),
+                now,
+                now);
+        Long dayId =
+                jdbcTemplate.queryForObject(
+                        "SELECT id FROM schedule_day WHERE plan_room_id = ? AND day_index = 1",
+                        Long.class,
+                        room.getId());
+        jdbcTemplate.update(
+                "INSERT INTO schedule_item (schedule_day_id, place_candidate_id, sort_order,"
+                        + " created_at, modified_at) VALUES (?, ?, 1000, ?, ?)",
+                dayId,
+                placeId,
+                now,
+                now);
+    }
+
     private void pressDelete(RoomMember member, long placeId) {
         placeCandidateService.delete(member.getRoom().getId(), placeId, member.getUser().getId());
     }
@@ -1702,6 +1807,12 @@ class PlaceCandidateServiceTest {
                         suffix,
                         RoomStatus.PLANNING,
                         clock));
+    }
+
+    private Room saveRoom(LocalDate startDate, LocalDate endDate, RoomType type) {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        return roomRepository.saveAndFlush(
+                Room.create("여행 " + suffix, "서울", startDate, endDate, suffix, type, clock));
     }
 
     private RoomMember saveMember(Room room, String name) {

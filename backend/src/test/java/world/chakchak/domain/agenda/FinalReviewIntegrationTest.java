@@ -30,6 +30,7 @@ import world.chakchak.domain.agenda.repository.AgendaOptionRepository;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomMember;
 import world.chakchak.domain.room.entity.RoomStatus;
+import world.chakchak.domain.room.entity.RoomType;
 import world.chakchak.domain.room.repository.RoomMemberRepository;
 import world.chakchak.domain.room.repository.RoomRepository;
 import world.chakchak.domain.user.entity.User;
@@ -106,6 +107,25 @@ class FinalReviewIntegrationTest {
                                 start.plusDays(2),
                                 UUID.randomUUID().toString().substring(0, 8),
                                 status,
+                                clock));
+        roomIds.add(room.getId());
+        roomMemberRepository.save(RoomMember.create(room, minsu, clock));
+        roomMemberRepository.save(RoomMember.create(room, jieun, clock));
+        return room;
+    }
+
+    /** 민수와 지은이 멤버인, 조율 방이 아닌 방 */
+    private Room roomOf(RoomType type) {
+        LocalDate start = LocalDate.now(clock).plusDays(30);
+        Room room =
+                roomRepository.save(
+                        Room.create(
+                                "자유 여행",
+                                "부산",
+                                start,
+                                start.plusDays(2),
+                                UUID.randomUUID().toString().substring(0, 8),
+                                type,
                                 clock));
         roomIds.add(room.getId());
         roomMemberRepository.save(RoomMember.create(room, minsu, clock));
@@ -196,6 +216,24 @@ class FinalReviewIntegrationTest {
 
                 assertThat(response.statusCode()).isEqualTo(409);
                 assertThat(response.body()).contains("\"code\":\"INVALID_STATUS\"");
+                assertThat(
+                                agendaItemRepository.findTopByRoomIdAndSubjectOrderByRoundDesc(
+                                        room.getId(), AgendaSubject.FINAL_PLAN))
+                        .isEmpty();
+            }
+
+            @Test
+            @DisplayName(
+                    "조율 방이 아닌 방에서 열면 409 ROOM_TYPE_NOT_SUPPORTED이고 방은 PLANNING 그대로이며 안건을 만들지 않는다")
+            void rejectsNonCoordinatedRoom() throws Exception {
+                Room room = roomOf(RoomType.FREE);
+
+                HttpResponse<String> response = openFinalReview(room);
+
+                assertThat(response.statusCode()).isEqualTo(409);
+                assertThat(response.body()).contains("\"code\":\"ROOM_TYPE_NOT_SUPPORTED\"");
+                assertThat(roomRepository.findById(room.getId()).orElseThrow().getStatus())
+                        .isEqualTo(RoomStatus.PLANNING);
                 assertThat(
                                 agendaItemRepository.findTopByRoomIdAndSubjectOrderByRoundDesc(
                                         room.getId(), AgendaSubject.FINAL_PLAN))
