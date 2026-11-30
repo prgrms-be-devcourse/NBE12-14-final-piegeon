@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import world.chakchak.domain.room.entity.RoomMember;
+import world.chakchak.domain.room.errorcode.RoomErrorCode;
 import world.chakchak.domain.room.service.RoomMemberService;
 import world.chakchak.domain.room.service.RoomService;
 import world.chakchak.domain.survey.dto.SubmitSurveyRequest;
@@ -42,6 +43,10 @@ public class SurveyResponseService {
     public SurveyMeResponse getMine(Long roomId, Long userId) {
         roomService.checkExists(roomId);
         RoomMember member = roomMemberService.getActiveMember(roomId, userId);
+        // 설문은 조율 방에만 있다. 자유 방에서 부르면 진행 중인 설문이 있는 것처럼 보이지 않게 막는다
+        if (!member.getRoom().isCoordinated()) {
+            throw new BusinessException(RoomErrorCode.ROOM_TYPE_NOT_SUPPORTED);
+        }
         SurveyResponse response =
                 surveyResponseRepository
                         .findByRoomMember_Id(member.getId())
