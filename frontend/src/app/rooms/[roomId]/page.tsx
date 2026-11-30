@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useRoom } from "@/components/room";
-import { Avatar, CopyButton, Cover, Faces } from "@/components/ui";
+import type { CSSProperties } from "react";
+import { isCoordinated, useRoom } from "@/components/room";
+import { CategoryIcon } from "@/components/CategoryIcon";
+import { Avatar, CopyButton, Faces, PlaneIcon } from "@/components/ui";
 import { api } from "@/lib/api";
 import { dDay, dateLabel, dateTimeLabel, feedTime, tripLength } from "@/lib/format";
 import { topics, useApi } from "@/lib/hooks";
-import type { AgendaListItem, RoomDetailResponse } from "@/lib/types";
+import type { AgendaListItem, MemoBoardResponse, PlaceBoardResponse, PlaceCandidateItem, RoomDetailResponse, ScheduleBoardResponse } from "@/lib/types";
 
 interface NextStep {
   title: string;
@@ -51,12 +53,41 @@ function nextStep(room: RoomDetailResponse, mySubmitted: boolean, myTurn: Agenda
   }
 }
 
+/**
+ * 자유 방의 다음 할 일. 설문과 안건이 없어서 장소를 올리고 일정에 넣는 것만 남는다.
+ * 아직 불러오지 못했으면 null
+ */
+function freeNextStep(
+  places: PlaceBoardResponse | undefined,
+  schedule: ScheduleBoardResponse | undefined,
+  base: string,
+): NextStep | null {
+  if (!places || !schedule) return null;
+  const placeCount = places.candidates.length;
+  const filled = schedule.days.filter((d) => d.items.length > 0);
+  const itemCount = schedule.days.reduce((n, d) => n + d.items.length, 0);
+  if (placeCount === 0)
+    return { title: "가고 싶은 곳부터 올려요", desc: "올린 곳은 바로 일정에 넣을 수 있어요", href: `${base}/places`, cta: "장소 올리러 가기" };
+  if (itemCount === 0)
+    return { title: `올린 ${placeCount}곳을 일정에 넣어요`, desc: "날짜를 골라 끌어 넣으면 돼요", href: `${base}/schedule`, cta: "일정 짜러 가기" };
+  return {
+    title: `${schedule.days.length}일 중 ${filled.length}일을 채웠어요`,
+    desc: `일정에 ${itemCount}곳을 넣었어요. 따로 확정하는 단계 없이 언제든 고칠 수 있어요`,
+    href: `${base}/schedule`,
+    cta: "일정 보기",
+  };
+}
+
 export default function RoomHome() {
+  const { room } = useRoom();
+  return isCoordinated(room) ? <CoordinatedHome /> : <FreeHome />;
+}
+
+function CoordinatedHome() {
   const { roomId, room, myMember } = useRoom();
   const base = `/rooms/${roomId}`;
   const agendas = useApi(`agendas:${roomId}`, () => api.agendas(roomId), { live: true, topic: topics.agendas });
   const board = useApi(`board:${roomId}`, () => api.placeBoard(roomId), { live: true, topic: topics.places });
-  const logs = useApi(`logs-home:${roomId}`, () => api.changeLogs(roomId, null, 5), { live: true, topic: topics.logs });
 
   const myTurn = (agendas.data?.agendas ?? []).filter((a) => a.status === "VOTING" && a.eligible && a.myOptionId === null);
   const step = nextStep(room, Boolean(myMember?.surveySubmitted), myTurn, base);
@@ -64,121 +95,259 @@ export default function RoomHome() {
   const inviteUrl = typeof window === "undefined" ? "" : `${window.location.origin}/invite/${room.inviteCode}`;
 
   return (
-    <div className="stack" style={{ gap: 36, maxWidth: 960, width: "100%", margin: "0 auto" }}>
-      <section aria-labelledby="trip-h" style={{ position: "relative", borderRadius: 28, overflow: "hidden" }}>
-        <Cover destination={room.destination} style={{ height: 300, fontSize: 120, opacity: 0.9 }} />
-        <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "26px 30px 30px", color: "var(--on-accent)" }}>
-          <span className="tag" style={{ background: "var(--surface)", color: "var(--ink)", alignSelf: "flex-start" }}>
-            {dDay(room.startDate, room.endDate)}
-          </span>
-          <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-end", gap: 20 }}>
-            <div>
-              <h1 id="trip-h" style={{ margin: 0, fontSize: 44, lineHeight: 1.1 }}>
-                {room.name}
-              </h1>
-              <p style={{ marginTop: 10, fontSize: 17 }}>
-                {room.destination}, {dateLabel(room.startDate)}부터 {tripLength(room.startDate, room.endDate)}
-              </p>
-            </div>
-            <span className="row" style={{ fontSize: 14 }}>
-              <Faces names={room.members.map((m) => m.name)} />
-              {room.members.length}명이 함께
-            </span>
-          </div>
-        </div>
-      </section>
+    <div className="home">
+      <div className="home-main">
+        <h1 className="home-title">{room.name}</h1>
 
-      <section aria-labelledby="next-h" className="row" style={{ justifyContent: "space-between", gap: 16, marginTop: -16 }}>
-        <div>
-          <h2 id="next-h" style={{ margin: 0, fontSize: 24 }}>
-            {step.title}
-          </h2>
-          {step.desc && <p className="muted" style={{ marginTop: 4 }}>{step.desc}</p>}
-        </div>
-        {step.href && (
-          <Link className="btn btn-accent" href={step.href}>
-            {step.cta}
-          </Link>
+        <StepLine step={step} />
+
+        {room.members.length <= 1 && room.status === "SURVEYING" && (
+          <section className="card" aria-labelledby="invite-h">
+            <h2 className="h3" id="invite-h">
+              친구를 불러요
+            </h2>
+            <p className="small muted">링크를 보내면 친구가 들어와서 설문부터 시작해요. 초대 코드는 {room.inviteCode}예요</p>
+            <CopyButton text={inviteUrl} label="초대 링크 복사" />
+          </section>
         )}
-      </section>
 
-      {room.members.length <= 1 && room.status === "SURVEYING" && (
-        <section className="card" aria-labelledby="invite-h">
-          <h2 className="h3" id="invite-h">
-            친구를 불러요
-          </h2>
-          <p className="small muted">링크를 보내면 친구가 들어와서 설문부터 시작해요. 초대 코드는 {room.inviteCode}예요</p>
-          <CopyButton text={inviteUrl} label="초대 링크 복사" />
-        </section>
-      )}
+        {confirmed.length > 0 && (
+          <PlaceLines title="이미 정한 곳" places={confirmed} base={base} moreLabel={`가고 싶은 곳 ${board.data?.candidates.length ?? 0}곳 보기`} />
+        )}
 
-      {confirmed.length > 0 && (
-        <section aria-labelledby="pick-h">
+        <section aria-labelledby="ppl-h">
           <div className="sec-h">
-            <h2 id="pick-h">이미 정한 곳</h2>
-            <Link href={`${base}/places`} style={{ fontSize: 14, textDecoration: "none" }}>
-              가고 싶은 곳 {board.data?.candidates.length ?? 0}곳 보기
-            </Link>
+            <h2 id="ppl-h">{room.members.length}명은 지금</h2>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }}>
-            {confirmed.map((c) => (
-              <Link key={c.placeId} href={`${base}/schedule`} className="card" style={{ textDecoration: "none", color: "var(--ink)", padding: "14px 16px", gap: 2 }}>
-                <b>{c.name}</b>
-                <span className="small muted">{c.address}</span>
-              </Link>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 12 }}>
+            {room.members.map((m) => (
+              <div
+                key={m.memberId}
+                className="card"
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  padding: "14px 16px",
+                  gap: 12,
+                  boxShadow: myMember?.memberId === m.memberId ? "inset 0 0 0 1.5px var(--accent)" : undefined,
+                }}
+              >
+                <Avatar name={m.name} size="l" />
+                <span className="stack" style={{ gap: 0, minWidth: 0 }}>
+                  <span style={{ fontWeight: 600 }}>
+                    {m.name}
+                    {myMember?.memberId === m.memberId && " (나)"}
+                  </span>
+                  <span className="small muted">{m.surveySubmitted ? "설문을 냈어요" : "설문 전이에요"}</span>
+                </span>
+              </div>
             ))}
           </div>
         </section>
-      )}
+      </div>
 
-      <section aria-labelledby="ppl-h">
-        <div className="sec-h">
-          <h2 id="ppl-h">{room.members.length}명은 지금</h2>
-        </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 12 }}>
-          {room.members.map((m) => (
-            <div
-              key={m.memberId}
-              className="card"
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                padding: "14px 16px",
-                gap: 12,
-                boxShadow: myMember?.memberId === m.memberId ? "inset 0 0 0 2px var(--accent)" : undefined,
-              }}
-            >
-              <Avatar name={m.name} size="l" />
-              <span className="stack" style={{ gap: 0, minWidth: 0 }}>
-                <b>
-                  {m.name}
-                  {myMember?.memberId === m.memberId && " (나)"}
-                </b>
-                <span className="small muted">{m.surveySubmitted ? "설문을 냈어요" : "설문 전이에요"}</span>
-              </span>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section aria-labelledby="news-h">
-        <div className="sec-h">
-          <h2 id="news-h">최근 소식</h2>
-          <Link href={`${base}/news`} style={{ fontSize: 14, textDecoration: "none" }}>
-            모두 보기
-          </Link>
-        </div>
-        <div className="feed">
-          {(logs.data?.items ?? []).map((it) => (
-            <div key={it.logId}>
-              {it.actor ? <Avatar name={it.actor.name} /> : <span className="av">착</span>}
-              <span>{it.summary}</span>
-              <span className="tm">{feedTime(it.createdAt)}</span>
-            </div>
-          ))}
-          {logs.data && logs.data.items.length === 0 && <p className="muted">아직 소식이 없어요</p>}
-        </div>
-      </section>
+      <aside className="home-side" aria-label="여행 정보와 소식">
+        <TripPass />
+        <RecentNews />
+      </aside>
     </div>
+  );
+}
+
+/** 자유 방의 홈. 설문과 안건 대신 메모 보드, 올린 곳, 일정을 한눈에 보여 준다 */
+function FreeHome() {
+  const { roomId, room } = useRoom();
+  const base = `/rooms/${roomId}`;
+  const memo = useApi(`memo:${roomId}`, () => api.memoBoard(roomId), { live: true, topic: topics.memo });
+  const board = useApi(`board:${roomId}`, () => api.placeBoard(roomId), { live: true, topic: topics.places });
+  const schedule = useApi(`schedule:${roomId}`, () => api.schedule(roomId), { live: true, topic: topics.schedule });
+
+  const step = freeNextStep(board.data, schedule.data, base);
+  const places = board.data?.candidates ?? [];
+  const inviteUrl = typeof window === "undefined" ? "" : `${window.location.origin}/invite/${room.inviteCode}`;
+
+  return (
+    <div className="home">
+      <div className="home-main">
+        <h1 className="home-title">{room.name}</h1>
+
+        <StepLine step={step} />
+
+        {room.members.length <= 1 && (
+          <section className="card" aria-labelledby="invite-h">
+            <h2 className="h3" id="invite-h">
+              친구를 불러요
+            </h2>
+            <p className="small muted">링크를 보내면 친구가 들어와서 바로 같이 써요. 설문은 없어요. 혼자 갈 거라면 보내지 않아도 돼요. 초대 코드는 {room.inviteCode}예요</p>
+            <CopyButton text={inviteUrl} label="초대 링크 복사" />
+          </section>
+        )}
+
+        <MemoPreview board={memo.data} base={base} />
+
+        {places.length > 0 && <PlaceLines title="올린 곳" places={places.slice(0, 6)} base={base} moreLabel={`${places.length}곳 보기`} />}
+      </div>
+
+      {/* 함께하는 사람은 탑승권 안에 얼굴로 보여 준다 */}
+      <aside className="home-side" aria-label="여행 정보와 소식">
+        <TripPass />
+        <RecentNews />
+      </aside>
+    </div>
+  );
+}
+
+/** 장소 한 줄씩. 종류 아이콘, 이름, 종류와 주소 */
+function PlaceLines({ title, places, base, moreLabel }: { title: string; places: PlaceCandidateItem[]; base: string; moreLabel: string }) {
+  return (
+    <section aria-labelledby="pick-h">
+      <div className="sec-h">
+        <h2 id="pick-h">{title}</h2>
+        <Link href={`${base}/places`} style={{ fontSize: 14, textDecoration: "none" }}>
+          {moreLabel}
+        </Link>
+      </div>
+      <div className="placelines">
+        {places.map((c) => (
+          <Link key={c.placeId} href={`${base}/schedule`}>
+            <CategoryIcon category={c.category?.value} />
+            <span className="stack" style={{ gap: 0, minWidth: 0 }}>
+              <span className="nm">{c.name}</span>
+              <span className="sub">
+                {c.category ? `${c.category.label} · ` : ""}
+                {c.address}
+              </span>
+            </span>
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** 메모 보드 미리보기. 메모 보드와 같은 메모지에 카테고리마다 앞의 메모 두 개만 보여 준다 */
+function MemoPreview({ board, base }: { board: MemoBoardResponse | undefined; base: string }) {
+  if (!board) return null;
+  const memoCount = board.categories.reduce((n, c) => n + c.memos.length, 0);
+  return (
+    <section aria-labelledby="memo-h">
+      <div className="sec-h">
+        <h2 id="memo-h">메모 보드</h2>
+        <Link href={`${base}/memo`} style={{ fontSize: 14, textDecoration: "none" }}>
+          {board.categories.length > 0 ? `메모 ${memoCount}개 모두 보기` : "메모 보드 열기"}
+        </Link>
+      </div>
+      {board.categories.length === 0 ? (
+        <p className="muted">준비물, 맛집, 예약할 것처럼 카테고리를 나눠 같이 적어 둬요</p>
+      ) : (
+        <div className="memo-notes">
+          {board.categories.slice(0, 4).map((c, i) => (
+            <Link key={c.categoryId} href={`${base}/memo`} className="memo-note" style={{ "--tilt": NOTE_TILTS[i % NOTE_TILTS.length] } as CSSProperties}>
+              <span className="memo-pin" aria-hidden="true" />
+              <span className="row" style={{ alignItems: "baseline", gap: 6 }}>
+                <span className="t">{c.name}</span>
+                <span className="n">{c.memos.length}장</span>
+              </span>
+              {c.memos.length === 0 ? (
+                <span className="l">아직 메모가 없어요</span>
+              ) : (
+                c.memos.slice(0, 2).map((m) => (
+                  <span key={m.memoId} className="l memo-line">
+                    {m.content}
+                  </span>
+                ))
+              )}
+            </Link>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+const NOTE_TILTS = ["-1deg", "0.8deg", "-0.4deg", "1deg"];
+
+/** 여행 홈 오른쪽 세로 탑승권. 위 칸은 D-day, 절취선 아래는 여행지·출발·일정·함께 */
+function TripPass() {
+  const { room } = useRoom();
+  const dd = dDay(room.startDate, room.endDate);
+  const before = dd.startsWith("D-") && dd !== "D-DAY";
+  return (
+    <section className="ticket trip-pass" style={{ "--cut": "150px" } as CSSProperties} aria-label="여행 정보">
+      <div className="ticket-stub">
+        <span className="tk-top">
+          <span className="lb">{before ? "출발까지" : "여행"}</span>
+          <PlaneIcon size={26} />
+        </span>
+        <span className="big">{dd}</span>
+      </div>
+      <span className="ticket-cut" aria-hidden="true" />
+      <dl className="pass-info">
+        <div>
+          <dt>여행지</dt>
+          <dd>{room.destination}</dd>
+        </div>
+        <div>
+          <dt>출발</dt>
+          <dd>{dateLabel(room.startDate)}</dd>
+        </div>
+        <div>
+          <dt>일정</dt>
+          <dd>{tripLength(room.startDate, room.endDate)}</dd>
+        </div>
+        <div>
+          <dt>함께</dt>
+          <dd>{room.members.length === 1 ? "혼자" : <Faces names={room.members.map((m) => m.name)} />}</dd>
+        </div>
+      </dl>
+    </section>
+  );
+}
+
+/** 다음 할 일 한 줄과 바로 가는 버튼. 아직 모르면 자리만 잡아 둔다 */
+function StepLine({ step }: { step: NextStep | null }) {
+  if (!step) return <div style={{ minHeight: 76 }} />;
+  return (
+    <section aria-labelledby="next-h" className="row" style={{ justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
+      <div className="stack" style={{ gap: 2 }}>
+        {step.href && <span className="step-kicker">다음 할 일</span>}
+        <h2 id="next-h" style={{ margin: 0, fontSize: 24, fontWeight: 600 }}>
+          {step.title}
+        </h2>
+        {step.desc && <p className="muted" style={{ margin: 0 }}>{step.desc}</p>}
+      </div>
+      {step.href && (
+        <Link className="btn btn-accent" href={step.href}>
+          {step.cta}
+        </Link>
+      )}
+    </section>
+  );
+}
+
+/** 최근 소식 다섯 개 */
+function RecentNews() {
+  const { roomId } = useRoom();
+  const base = `/rooms/${roomId}`;
+  const logs = useApi(`logs-home:${roomId}`, () => api.changeLogs(roomId, null, 5), { live: true, topic: topics.logs });
+  return (
+    <section aria-labelledby="news-h">
+      <div className="sec-h">
+        <h2 id="news-h">최근 소식</h2>
+        <Link href={`${base}/news`} style={{ fontSize: 14, textDecoration: "none" }}>
+          모두 보기
+        </Link>
+      </div>
+      <div className="feed">
+        {(logs.data?.items ?? []).map((it) => (
+          <div key={it.logId}>
+            {it.actor ? <Avatar name={it.actor.name} /> : <span className="av">착</span>}
+            <span>{it.summary}</span>
+            <span className="tm">{feedTime(it.createdAt)}</span>
+          </div>
+        ))}
+        {logs.data && logs.data.items.length === 0 && <p className="muted">아직 소식이 없어요</p>}
+      </div>
+    </section>
   );
 }

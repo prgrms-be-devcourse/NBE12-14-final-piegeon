@@ -12,6 +12,9 @@ import type {
   DayChangeResponse,
   InvitePreviewResponse,
   JoinRoomResponse,
+  MemoBoardResponse,
+  MemoCategoryResponse,
+  MemoResponse,
   PlaceBoardResponse,
   PlaceCandidateItem,
   PlaceConfirmResponse,
@@ -202,6 +205,20 @@ export const api = {
     }),
   deleteItem: (roomId: number | string, itemId: number, dayVersion: number) =>
     del<DayChangeResponse>(`${room(roomId)}/schedule-items/${itemId}?dayVersion=${dayVersion}`),
+
+  // 메모 보드 (자유 방). 조율 방에서는 모두 409 ROOM_TYPE_NOT_SUPPORTED
+  memoBoard: (roomId: number | string) => get<MemoBoardResponse>(`${room(roomId)}/memo-board`),
+  addMemoCategory: (roomId: number | string, name: string) =>
+    post<MemoCategoryResponse>(`${room(roomId)}/memo-categories`, { name }),
+  renameMemoCategory: (roomId: number | string, categoryId: number, name: string) =>
+    patch<MemoCategoryResponse>(`${room(roomId)}/memo-categories/${categoryId}`, { name }),
+  deleteMemoCategory: (roomId: number | string, categoryId: number) =>
+    del<void>(`${room(roomId)}/memo-categories/${categoryId}`),
+  addMemo: (roomId: number | string, categoryId: number, content: string) =>
+    post<MemoResponse>(`${room(roomId)}/memo-categories/${categoryId}/memos`, { content }),
+  updateMemo: (roomId: number | string, memoId: number, content: string) =>
+    patch<MemoResponse>(`${room(roomId)}/memos/${memoId}`, { content }),
+  deleteMemo: (roomId: number | string, memoId: number) => del<void>(`${room(roomId)}/memos/${memoId}`),
 
   // 변경 이력
   changeLogs: (roomId: number | string, cursor?: number | null, size = 20) =>

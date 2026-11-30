@@ -18,6 +18,11 @@ export interface UserResponse {
 
 // ---------- 방 ----------
 export type RoomStatus = "SURVEYING" | "PLANNING" | "REVIEWING" | "FINALIZED" | "EXPIRED";
+/**
+ * 방 종류. 조율 방은 설문·안건 투표·전원 동의를 거친다. 자유 방은 그 절차 없이 PLANNING에 머물고,
+ * 설문·안건 대신 메모 보드를 쓴다. 혼자 가는 여행도 자유 방으로 만든다(ADR 0002)
+ */
+export type RoomType = "COORDINATED" | "FREE";
 export type NotJoinableReason = "LOGIN_REQUIRED" | "ALREADY_MEMBER" | "REJOIN_NOT_ALLOWED";
 
 export interface CreateRoomRequest {
@@ -25,6 +30,8 @@ export interface CreateRoomRequest {
   destination: string;
   startDate: string;
   endDate: string;
+  /** 보내지 않으면 조율 방 */
+  type?: RoomType;
 }
 
 export interface InvitePreviewResponse {
@@ -33,6 +40,7 @@ export interface InvitePreviewResponse {
   destination: string;
   startDate: string;
   endDate: string;
+  type: RoomType;
   status: RoomStatus;
   memberCount: number;
   joinable: boolean;
@@ -52,6 +60,7 @@ export interface RoomSummaryResponse {
   destination: string;
   startDate: string;
   endDate: string;
+  type: RoomType;
   status: RoomStatus;
   memberCount: number;
   opinionDeadlineAt: string | null;
@@ -76,6 +85,7 @@ export interface RoomDetailResponse {
   startDate: string;
   endDate: string;
   inviteCode: string;
+  type: RoomType;
   status: RoomStatus;
   readOnly: boolean;
   opinionDeadlineAt: string | null;
@@ -328,8 +338,45 @@ export interface DayChangeResponse {
   warnings?: ScheduleWarning[];
 }
 
+// ---------- 메모 보드 (자유 방) ----------
+/** 메모 카테고리를 만든 멤버, 메모를 쓴 멤버. 방을 나간 멤버도 이름이 그대로 온다 */
+export interface MemoMember {
+  memberId: number;
+  name: string;
+}
+
+export interface MemoResponse {
+  memoId: number;
+  categoryId: number;
+  content: string;
+  writtenBy: MemoMember;
+  createdAt: string;
+  modifiedAt: string;
+}
+
+/** 메모 카테고리 하나와 그 안의 메모. 메모는 목록 순서가 화면 순서다 */
+export interface MemoCategoryResponse {
+  categoryId: number;
+  name: string;
+  createdBy: MemoMember;
+  createdAt: string;
+  modifiedAt: string;
+  memos: MemoResponse[];
+}
+
+export interface MemoBoardResponse {
+  categories: MemoCategoryResponse[];
+}
+
 // ---------- 변경 이력 ----------
-export type EntityType = "MEMBER" | "PLAN_ROOM" | "AGENDA" | "PLACE_CANDIDATE" | "SCHEDULE_ITEM";
+export type EntityType =
+  | "MEMBER"
+  | "PLAN_ROOM"
+  | "AGENDA"
+  | "PLACE_CANDIDATE"
+  | "SCHEDULE_ITEM"
+  | "MEMO_CATEGORY"
+  | "MEMO";
 export type ActionStatus = "CREATE" | "UPDATE" | "DELETE" | "CONFIRM";
 
 export interface ChangeLogItemResponse {
