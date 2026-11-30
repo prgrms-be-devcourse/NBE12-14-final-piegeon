@@ -136,7 +136,7 @@ export default function SchedulePage() {
       if ("warnings" in res && res.warnings?.includes("TIME_ORDER_MISMATCH")) {
         setNotice({ kind: "warn", text: "이 블록의 시간이 앞뒤 블록과 순서가 맞지 않아요. 저장은 됐어요." });
       }
-      requestRefresh();
+      // 일정은 응답으로 바꿨고, 일정 편집은 다른 화면 데이터를 바꾸지 않는다. 활동 기록은 이 변경의 실시간 소식이 갱신한다
       return true;
     } catch (e) {
       if (e instanceof ApiError && e.code === "SCHEDULE_VERSION_CONFLICT") {
