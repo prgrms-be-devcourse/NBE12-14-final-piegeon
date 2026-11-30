@@ -25,7 +25,7 @@
 | [`RoomMemberService`](service/RoomMemberService.java) | 활동 멤버 확인(`getActiveMember`)과 인원 세기 |
 | [`RoomLeaveService`](service/RoomLeaveService.java) | 나가기. 설문·안건·장소에 남은 흔적을 정리한다 |
 | [`RoomSummaryService`](service/RoomSummaryService.java) | 비접속 요약. 일의 종류마다 최대 5줄로 묶는다 |
-| [`RoomCleanupScheduler`](service/RoomCleanupScheduler.java), [`RoomCleanupService`](service/RoomCleanupService.java) | 매일 새벽 3시, 오래된 방을 방마다 별도 트랜잭션으로 지운다 |
+| [`RoomCleanupScheduler`](service/RoomCleanupScheduler.java), [`RoomCleanupService`](service/RoomCleanupService.java) | 매일 새벽 3시, 오래된 방을 방마다 별도 트랜잭션으로 지운다. 설문 응답 없이 만료(EXPIRED)된 방은 의견 마감 7일 뒤, 모든 방은 여행 종료 14일 뒤 |
 
 ## 방의 진행 단계
 
