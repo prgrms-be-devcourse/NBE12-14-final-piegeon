@@ -424,6 +424,13 @@ export default function SchedulePage() {
                 if (to) void moveToDay(it, d, to);
               }}
               onSave={(time, memo) => change(() => api.updateItem(roomId, it.itemId, time, memo, d.version))}
+              confirmOverwrite={(who) =>
+                confirm({
+                  title: "다른 친구가 바꾼 내용을 덮어쓸까요?",
+                  body: `${who} 방금 ${it.name}의 시간·메모를 바꿨어요. 저장하면 그 내용이 내 입력으로 바뀌어요.`,
+                  confirmLabel: "덮어쓰기",
+                })
+              }
               onDelete={async () => {
                 const ok = await confirm({
                   title: `${withObject(it.name)} ${d.dayIndex}일차에서 뺄까요?`,
@@ -1029,6 +1036,7 @@ function SlotEditor({
   onDown,
   onMoveDay,
   onSave,
+  confirmOverwrite,
   onDelete,
 }: {
   item: ScheduleItemResponse;
@@ -1043,13 +1051,38 @@ function SlotEditor({
   onDown: () => void;
   onMoveDay: (dayId: number) => void;
   onSave: (time: string | null, memo: string | null) => Promise<boolean>;
+  /** 고치는 사이 다른 친구가 이 블록을 바꿨을 때, 내 입력으로 덮어쓸지 묻는다. who는 "준호님이"처럼 온다 */
+  confirmOverwrite: (who: string) => Promise<boolean>;
   onDelete: () => void;
 }) {
+  const { roomId, myMember } = useRoom();
   const [time, setTime] = useState(item.startTime ?? "");
   const [memo, setMemo] = useState(item.memo ?? "");
+  // 창을 열 때 본 이 블록의 시간·메모. 실시간 소식으로 item이 새로 오면 이것과 달라진다.
+  // 저장 요청에는 그날의 최신 버전이 실려서 서버의 버전 검사가 이 경우를 막지 못한다. 그래서 화면에서 직접 비교한다
+  const [base, setBase] = useState({ startTime: item.startTime, memo: item.memo });
+  const changedByOther = item.startTime !== base.startTime || item.memo !== base.memo;
+  // 바꾼 사람 이름. 변경 기록에서 이 블록의 가장 최근 기록을 찾는다
+  const [changer, setChanger] = useState<string | null>(null);
   const timeRef = useRef<HTMLInputElement>(null);
   const upRef = useRef<HTMLButtonElement>(null);
   const downRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!changedByOther) return;
+    let alive = true;
+    api
+      .changeLogs(roomId, null, 20)
+      .then((page) => {
+        const log = page.items.find((l) => l.entityType === "SCHEDULE_ITEM" && l.entityId === item.itemId);
+        if (alive && log?.actor && log.actor.memberId !== myMember?.memberId) setChanger(log.actor.name);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [changedByOther, item.startTime, item.memo, item.itemId, roomId, myMember?.memberId]);
+  const who = changer ? `${changer}님이` : "다른 친구가";
 
   // 블록을 누르면 그 블록이 이 폼으로 바뀌면서 초점이 사라진다. 열리자마자 첫 칸으로 옮겨 키보드로 이어서 쓸 수 있게 한다
   useEffect(() => {
@@ -1071,8 +1104,15 @@ function SlotEditor({
       }}
       onSubmit={async (e) => {
         e.preventDefault();
+        // 고치는 사이 다른 친구가 이 블록을 바꿨으면, 모르고 덮어쓰지 않게 먼저 묻는다
+        if (changedByOther && !(await confirmOverwrite(who))) return;
+        const mine = { startTime: time || null, memo: memo.trim() || null };
+        // 내 저장이 성공하면 item이 내 값으로 바뀐다. 그걸 남의 변경으로 보지 않게 기준을 먼저 내 값으로 옮긴다
+        const prev = base;
+        setBase(mine);
         // 실패하면 고치던 창을 그대로 둬서 같은 값으로 다시 저장할 수 있게 한다
-        if (await onSave(time || null, memo.trim() || null)) onClose();
+        if (await onSave(mine.startTime, mine.memo)) onClose();
+        else setBase(prev);
       }}
     >
       <span className="pl">
@@ -1082,6 +1122,24 @@ function SlotEditor({
           <span className="memo">{item.address}</span>
         </span>
       </span>
+      {changedByOther && (
+        <p className="changed-by-other" role="status">
+          {who} 방금 이 블록을 바꿨어요. 지금 값은 {item.startTime ?? "시간 미정"}
+          {item.memo ? `, "${item.memo}"` : ""}이에요.{" "}
+          <button
+            type="button"
+            className="linkbtn"
+            onClick={() => {
+              setTime(item.startTime ?? "");
+              setMemo(item.memo ?? "");
+              setBase({ startTime: item.startTime, memo: item.memo });
+              setChanger(null);
+            }}
+          >
+            그 값으로 다시 고치기
+          </button>
+        </p>
+      )}
       <div className="row" style={{ alignItems: "flex-end" }}>
         <label className="f tm-field">
           <span className="lb small lb-row">
