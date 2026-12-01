@@ -31,6 +31,7 @@ import world.chakchak.domain.place.repository.PlaceCandidateRepository;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomMember;
 import world.chakchak.domain.room.entity.RoomStatus;
+import world.chakchak.domain.room.entity.RoomType;
 import world.chakchak.domain.room.repository.RoomMemberRepository;
 import world.chakchak.domain.room.repository.RoomRepository;
 import world.chakchak.domain.user.entity.User;
@@ -103,6 +104,43 @@ class SummaryApiIntegrationTest {
                                         .orElseThrow()
                                         .getLastSeenAt())
                         .isEqualTo(since);
+            }
+
+            @Test
+            @DisplayName("자유 방의 요약은 설문 제출을 할 일로 알리지 않고 메모 보드 변경을 묶어 보여 준다")
+            void doesNotAskSurveyInFreeRoom() throws Exception {
+                String email = uniqueEmail();
+                String cookie = login(email);
+                LocalDate start = LocalDate.now(clock).plusDays(10);
+                Room room =
+                        roomRepository.saveAndFlush(
+                                Room.create(
+                                        "자유 여행",
+                                        "부산",
+                                        start,
+                                        start.plusDays(1),
+                                        UUID.randomUUID().toString().substring(0, 8),
+                                        RoomType.FREE,
+                                        clock));
+                RoomMember current = join(room, userRepository.findByEmail(email).orElseThrow());
+                RoomMember other = join(room, saveUser());
+                jdbcTemplate.update(
+                        "update plan_room_member set last_seen_at = ? where id = ?",
+                        LocalDateTime.now(clock).minusHours(2),
+                        current.getId());
+                saveChange(room, other, EventKind.MEMO_BOARD_CHANGED, "준비물: 메모가 추가됐어요");
+
+                HttpResponse<String> response =
+                        get("/api/rooms/" + room.getId() + "/summary", cookie);
+
+                assertThat(response.statusCode()).isEqualTo(200);
+                JsonNode data = objectMapper.readTree(response.body()).path("data");
+                assertThat(data.path("needsMyAction").path("surveyNotSubmitted").asBoolean())
+                        .isFalse();
+                JsonNode groups = data.path("groups");
+                assertThat(groups.size()).isEqualTo(1);
+                assertThat(groups.get(0).path("kind").asText()).isEqualTo("MEMO_BOARD_CHANGED");
+                assertThat(groups.get(0).path("lines").get(0).asText()).isEqualTo("준비물: 메모가 추가됐어요");
             }
         }
 

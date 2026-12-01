@@ -29,6 +29,7 @@ public record SummaryResponse(
         PLACE_STAGE_CHANGED,
         PLACE_CONFIRMED,
         SCHEDULE_CHANGED,
-        PLAN_FINALIZED
+        PLAN_FINALIZED,
+        MEMO_BOARD_CHANGED
     }
 }
