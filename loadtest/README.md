@@ -13,7 +13,7 @@ CPU 종류(운영은 ARM)와 네트워크가 다르므로 숫자는 **절대값�
 ## 준비
 
 - Docker Desktop. 가상 머신(WSL2)이 backend + mysql 몫(4 vCPU, 2.5GB)보다 넉넉해야 두 컨테이너가 서로 자원을 뺏지 않는다. `docker info`의 CPUs, Total Memory로 확인한다
-- k6는 설치하지 않아도 된다. 아래 명령은 `grafana/k6` 이미지로 돌린다
+- k6는 설치하지 않아도 된다. 아래 명령은 `grafana/k6` 이미지로 돌린다. 다만 `edit-sse.js`는 SSE 확장을 넣은 k6가 따로 필요하다([아래](#일정-편집투표sse-시나리오-k6edit-ssejs))
 
 ## 실행
 
@@ -64,6 +64,87 @@ python loadtest/prepare.py --reset-votes # 투표 몰림을 다시 돌리기 전
 - 장소만 SQL로 넣는다. 장소 등록 API는 Google Places를 불러 요금이 나간다
 - 실행마다 새 계정과 방이 생기고 CSV를 덮어쓴다. 처음부터 다시 하려면 `down -v`로 DB를 지운다
 - 자유 안건은 7일 뒤 마감된다. 오래된 데이터라면 `--reset-votes`를 돌리거나 다시 만든다
+
+## 일정 편집·투표·SSE 시나리오 (`k6/edit-sse.js`)
+
+여러 방에서 멤버 4명이 일정 화면을 띄워 둔 채 일정을 고칠 때, 쓰기 응답 시간과 **한 사람의 변경이 다른 멤버에게 SSE로 도착하기까지 걸리는 시간**(전파 지연)을 잰다. `prepare.py`가 만든 CSV로 돈다.
+
+| 역할 | 하는 일 |
+| --- | --- |
+| 관람자 (방마다 2명) | 일정 화면을 열고 SSE 연결을 유지한다. 소식이 오면 전파 지연을 재고 화면 데이터를 다시 부른다 |
+| 편집자 (방마다 2명) | 관람자처럼 화면을 열어 두고, 평균 3초에 한 번 일정 블록 시간을 바꾼다. 409(다른 멤버가 먼저 고침)는 실패로 세지 않는다 |
+| 잠깐 들르는 사용자 (접속자의 10%) | 방과 일정을 한 번 보고 나간다. SSE는 열지 않는다 |
+| 투표 몰림 (`VOTE_ROUNDS` > 0일 때) | 방 멤버 전원이 정해진 시각에 10초 안에 몰아서 자유 안건에 투표한다 |
+
+### 1. SSE 확장을 넣은 k6 만들기 (처음 한 번)
+
+`edit-sse.js`는 `k6/x/sse`를 쓰는데 기본 `grafana/k6` 이미지에는 이 확장이 없다. [xk6](https://github.com/grafana/xk6)로 [xk6-sse](https://github.com/phymbert/xk6-sse)를 넣어 빌드한다. 몇 분 걸리고, `loadtest/results/k6bin/k6`(리눅스 실행 파일)가 생긴다.
+
+```bash
+mkdir -p loadtest/results/k6bin
+MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd)/loadtest/results/k6bin:/xk6" \
+  grafana/xk6 build v2.0.0 --with github.com/phymbert/xk6-sse@v0.2.0
+```
+
+- 빌드 결과는 `grafana/k6` 컨테이너 안에서 돌리므로 이 PC에 Go나 k6가 없어도 된다
+- `results/` 밖(예: Windows 임시 폴더)에 빌드하면 Docker가 실행 파일을 못 쓰거나 실행 권한 오류가 날 수 있다. 위 경로를 그대로 쓴다
+
+### 2. 데이터 만들기
+
+`PROFILE`의 최대 인원만큼 방이 있어야 한다. 방이 모자라면 같은 계정을 여러 VU가 나눠 써서 숫자가 틀어진다.
+
+| `PROFILE` | 부하 모양 | `prepare.py --rooms` |
+| --- | --- | --- |
+| `smoke` | 5명, 2분. 스크립트가 도는지만 본다 | 1 |
+| `average` | 100명, 10분 (평상시) | 22 |
+| `peak` (기본값) | 300명, 10분 | 67 |
+| `stress` | 150명부터 900명까지 150명씩, 단계마다 3분 | 202 이상 (11/30에는 225) |
+| `spike` | 100명 → 10초 만에 450명, 2분 유지 → 100명 | 101 |
+| `soak` | 100명, 2시간 (누수 확인) | 22 |
+
+```bash
+python loadtest/prepare.py --rooms 67
+```
+
+### 3. 실행
+
+```bash
+NAME=$(date -u -d '+9 hour' +%Y%m%d-%H%M)-edit-sse-peak   # 결과 파일 이름. 한국 시각으로 찍는다
+MSYS_NO_PATHCONV=1 docker run --rm --network chakchak-loadtest_default \
+  -v "$(pwd)/loadtest/k6:/scripts:ro" -v "$(pwd)/loadtest/results:/results" \
+  -v "$(pwd)/loadtest/results/k6bin:/k6bin:ro" --entrypoint /k6bin/k6 grafana/k6 run \
+  -e BASE_URL=http://backend:8080 -e PROFILE=peak -e VOTE_ROUNDS=3 \
+  --summary-export /results/$NAME.json /scripts/edit-sse.js | tee loadtest/results/$NAME.txt
+```
+
+- `--entrypoint /k6bin/k6`로 이미지 속 k6 대신 1에서 만든 k6를 쓴다
+- 이 스크립트는 결과 파일을 직접 쓰지 않는다. `--summary-export`(k6 원본 값)와 `tee`(화면 요약)로 남긴다
+- 끝나면 통과 기준마다 ✓/✗가 나온다. 하나라도 넘으면 k6가 종료 코드 99로 끝난다
+
+| 변수 | 기본값 | 뜻 |
+| --- | --- | --- |
+| `PROFILE` | `peak` | 위 표의 부하 모양 |
+| `VOTE_ROUNDS` | `0` | 투표 몰림 횟수(0~3). `prepare.py`가 방마다 자유 안건 3개를 만들어 회마다 하나씩 쓴다 |
+| `VOTE_FIRST_AT_S` | `300` | 첫 투표 몰림 시각(시작 후 초). 이후 3분 간격이다(기본 5·8·11분) |
+| `REFETCH_MODE` | `optimized` | 소식을 받은 뒤 다시 부르는 방식. `legacy`는 #148 이전 프론트(소식마다 5건), `optimized`는 이후(바뀐 데이터만, 0.5초 묶기) |
+| `BASE_URL` | `http://localhost:8080` | 컨테이너에서 돌릴 때는 `http://backend:8080` |
+
+- 투표를 다시 몰아 보려면 먼저 `python loadtest/prepare.py --reset-votes`로 표를 지운다
+- DB 커넥션 풀 크기를 비교할 때는 서버를 `DB_POOL_SIZE=10 docker compose -f loadtest/compose.yml up -d`처럼 다시 띄운다(기본 20, 운영과 같음)
+- k6와 서버가 같은 PC에서 CPU를 나눠 쓰므로, 돌리는 동안 무거운 프로그램은 닫는다
+
+### 통과 기준 (스크립트의 `thresholds`)
+
+| 항목 | 기준 |
+| --- | --- |
+| 일정 조회 | p95 < 300ms |
+| 쓰기(일정 수정) | p95 < 500ms, p99 < 1s |
+| 투표, 소식 뒤 재조회 | p95 < 500ms |
+| SSE 전파 지연(일정) | p95 < 1s |
+| SSE 연결 | 성공률 > 99%, 연결 시간 p95 < 1s |
+| 실패율 | < 1% |
+
+Grafana Cloud로 함께 보내려면 [아래](#grafana-cloud로-보내기-선택)처럼 `--env-file loadtest/.env -e K6_PROMETHEUS_RW_TREND_STATS="avg,p(95),p(99),max"`와 `-o experimental-prometheus-rw --tag env=local --tag testid=$NAME`을 붙인다. 대시보드에서 이 `testid`로 실행을 고른다.
 
 ## 보는 곳
 
