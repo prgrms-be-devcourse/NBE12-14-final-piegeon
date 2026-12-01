@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 import world.chakchak.domain.changelog.entity.ChangeLog;
+import world.chakchak.domain.changelog.entity.EventKind;
 
 public interface ChangeLogRepository extends Repository<ChangeLog, Long> {
 
@@ -39,7 +40,6 @@ public interface ChangeLogRepository extends Repository<ChangeLog, Long> {
     @EntityGraph(attributePaths = {"actor.user"})
     List<ChangeLog> findTop201ByRoom_IdAndIdGreaterThanOrderByIdAsc(Long roomId, Long lastEventId);
 
-    @EntityGraph(attributePaths = {"actor.user"})
     @Query(
             """
             select changeLog
@@ -53,4 +53,117 @@ public interface ChangeLogRepository extends Repository<ChangeLog, Long> {
             @Param("roomId") Long roomId,
             @Param("memberId") Long memberId,
             @Param("since") LocalDateTime since);
+
+    @Query(
+            """
+            select changeLog
+            from ChangeLog changeLog
+            where changeLog.room.id = :roomId
+                and changeLog.createdAt > :since
+                and (changeLog.actor is null or changeLog.actor.id <> :memberId)
+                and changeLog.eventKind = :eventKind
+            order by changeLog.id asc
+            """)
+    List<ChangeLog> findPlaceRegistrationsAfterSeenExcludingActor(
+            @Param("roomId") Long roomId,
+            @Param("memberId") Long memberId,
+            @Param("since") LocalDateTime since,
+            @Param("eventKind") EventKind eventKind);
+
+    @Query(
+            value =
+                    """
+                    with filtered as (
+                        select
+                            id,
+                            event_kind,
+                            created_at,
+                            count(*) over summary_order as change_count,
+                            first_value(id) over summary_order as first_id,
+                            row_number() over summary_order as line_order
+                        from change_log
+                        where plan_room_id = :roomId
+                            and created_at > :since
+                            and (plan_room_member_id is null or plan_room_member_id <> :memberId)
+                            and event_kind <> 'PLACE_REGISTERED'
+                        window summary_order as (
+                            partition by event_kind
+                            order by id
+                            rows between unbounded preceding and unbounded following
+                        )
+                    ),
+                    regular_lines as (
+                        select
+                            filtered.event_kind as groupKind,
+                            filtered.change_count as changeCount,
+                            filtered.first_id as firstId,
+                            change_log.summary as line,
+                            filtered.line_order as lineOrder
+                        from filtered
+                        join change_log on change_log.id = filtered.id
+                        where filtered.event_kind <> 'SCHEDULE_CHANGED'
+                            and filtered.line_order <= 5
+                    ),
+                    schedule_day_counts as (
+                        select
+                            date(created_at) as schedule_date,
+                            count(*) as change_count,
+                            max(change_count) as total_count,
+                            max(first_id) as first_id,
+                            min(id) as first_day_id
+                        from filtered
+                        where event_kind = 'SCHEDULE_CHANGED'
+                        group by date(created_at)
+                    ),
+                    schedule_ranked as (
+                        select
+                            schedule_date,
+                            change_count,
+                            total_count,
+                            first_id,
+                            first_day_id,
+                            row_number() over (order by first_day_id) as line_order
+                        from schedule_day_counts
+                    )
+                    select summary_lines.groupKind,
+                           summary_lines.changeCount,
+                           summary_lines.firstId,
+                           summary_lines.line,
+                           summary_lines.lineOrder
+                    from (
+                        select groupKind, changeCount, firstId, line, lineOrder
+                        from regular_lines
+
+                        union all
+
+                        select 'SCHEDULE_CHANGED' as groupKind,
+                               schedule_ranked.total_count as changeCount,
+                               schedule_ranked.first_id as firstId,
+                               concat(
+                                   date_format(schedule_ranked.schedule_date, '%Y-%m-%d'),
+                                   ' 일정 ', schedule_ranked.change_count, '건 변경'
+                               ) as line,
+                               schedule_ranked.line_order as lineOrder
+                        from schedule_ranked
+                        where schedule_ranked.line_order <= 5
+                    ) summary_lines
+                    order by summary_lines.firstId, summary_lines.lineOrder
+                    """,
+            nativeQuery = true)
+    List<SummaryLineProjection> findSummaryLinesAfterSeenExcludingActor(
+            @Param("roomId") Long roomId,
+            @Param("memberId") Long memberId,
+            @Param("since") LocalDateTime since);
+
+    interface SummaryLineProjection {
+        String getGroupKind();
+
+        Long getChangeCount();
+
+        Long getFirstId();
+
+        String getLine();
+
+        Integer getLineOrder();
+    }
 }
