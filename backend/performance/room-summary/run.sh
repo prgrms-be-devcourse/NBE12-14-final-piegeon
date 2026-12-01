@@ -2,7 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-BACKEND_DIR="$(cd "$SCRIPT_DIR/../../.." && pwd)"
+BACKEND_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 RESULTS_DIR="${OUT_DIR:-$SCRIPT_DIR/results}"
 APP_PORT="${APP_PORT:-8081}"
 BASE_URL="${BASE_URL:-http://localhost:$APP_PORT}"
@@ -51,8 +51,8 @@ record_port_owner() {
 
 cd "$BACKEND_DIR"
 GRADLE_USER_HOME="${GRADLE_USER_HOME:-/tmp/room-summary-gradle}" \
-  /Users/apple/NBE12-14-final-piegeon/backend/gradlew -p /Users/apple/NBE12-14-final-piegeon/backend --no-daemon -x spotlessApply -x spotlessJavaApply bootJar
-APP_JAR="$(find /Users/apple/NBE12-14-final-piegeon/backend/build/libs -maxdepth 1 -type f -name '*-SNAPSHOT.jar' ! -name '*-plain.jar' -print -quit)"
+  "$BACKEND_DIR/gradlew" -p "$BACKEND_DIR" --no-daemon -x spotlessApply -x spotlessJavaApply bootJar
+APP_JAR="$(find "$BACKEND_DIR/build/libs" -maxdepth 1 -type f -name '*-SNAPSHOT.jar' ! -name '*-plain.jar' -print -quit)"
 if [[ -z "$APP_JAR" ]]; then
   echo 'Could not find executable bootJar.' >&2
   exit 1
