@@ -17,7 +17,7 @@ public enum AgendaErrorCode implements ErrorCode {
     AGENDA_NOT_FOUND(HttpStatus.NOT_FOUND, "안건을 찾을 수 없습니다."),
     // 이미 끝났거나 마감 시각이 지난 안건에 투표·선지 추가·삭제 (V-03, V-07, V-08)
     AGENDA_CLOSED(HttpStatus.CONFLICT, "이미 끝났거나 마감된 안건입니다."),
-    // 최종 확정 안건이거나 EXPIRED가 아닌 안건의 다음 회차 열기 (V-04)
+    // 최종 확정 안건이거나 이미 결정된(RESOLVED) 안건의 다음 회차 열기 (V-04)
     AGENDA_NOT_REOPENABLE(HttpStatus.CONFLICT, "다음 회차를 열 수 없는 안건입니다."),
     // 출발일 00:00(D-DAY)이 됐거나 지나서 안건을 열 수 없음 (5-1 설문 마감, V-04, V-09, C-01)
     // 명세에는 "D-DAY 이후에는 열 수 없다(409)"만 있고 코드 이름이 없어 새로 정했다.

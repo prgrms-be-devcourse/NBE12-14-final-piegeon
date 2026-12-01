@@ -1009,6 +1009,19 @@ class AgendaItemTest {
 
                 assertThat(next.getDeadlineAt()).isEqualTo(D_DAY);
             }
+
+            @Test
+            @DisplayName("투표 중인 안건은 기한 전이어도 지금 회차를 미결로 닫고 다음 회차를 만든다")
+            void closesVotingRoundAndOpensNext() {
+                AgendaItem voting = votingAgenda(AgendaSubject.BUDGET, 3);
+
+                AgendaItem next = voting.openNextRound(4, NOW);
+
+                assertThat(voting.getStatus()).isEqualTo(AgendaStatus.EXPIRED);
+                assertThat(next.getRound()).isEqualTo(2);
+                assertThat(next.getStatus()).isEqualTo(AgendaStatus.VOTING);
+                assertThat(next.getTotalVoter()).isEqualTo(4);
+            }
         }
 
         @Nested
@@ -1024,12 +1037,14 @@ class AgendaItemTest {
             }
 
             @Test
-            @DisplayName("미결(EXPIRED)이 아닌 안건은 다음 회차로 열 수 없다")
-            void rejectsVotingAgenda() {
-                AgendaItem voting = votingAgenda(AgendaSubject.BUDGET, 3);
+            @DisplayName("결정된 안건은 다음 회차로 열 수 없다")
+            void rejectsResolvedAgenda() {
+                AgendaItem resolved = votingAgenda(AgendaSubject.BUDGET, 3);
+                resolved.resolve(optionOf(resolved), NOW);
 
                 assertErrorCode(
-                        () -> voting.openNextRound(4, NOW), AgendaErrorCode.AGENDA_NOT_REOPENABLE);
+                        () -> resolved.openNextRound(4, NOW),
+                        AgendaErrorCode.AGENDA_NOT_REOPENABLE);
             }
 
             @Test
@@ -1041,6 +1056,17 @@ class AgendaItemTest {
                 assertErrorCode(
                         () -> expired.openNextRound(4, D_DAY),
                         AgendaErrorCode.AGENDA_DEADLINE_PASSED);
+            }
+
+            @Test
+            @DisplayName("출발일 00시가 지나 다음 회차를 열 수 없으면 투표 중인 회차도 닫지 않는다")
+            void keepsVotingRoundAfterDepartureDay() {
+                AgendaItem voting = votingAgenda(AgendaSubject.BUDGET, 3);
+
+                assertErrorCode(
+                        () -> voting.openNextRound(4, D_DAY),
+                        AgendaErrorCode.AGENDA_DEADLINE_PASSED);
+                assertThat(voting.getStatus()).isEqualTo(AgendaStatus.VOTING);
             }
         }
     }

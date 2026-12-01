@@ -693,7 +693,9 @@ public class AgendaService {
     }
 
     /**
-     * 미결(EXPIRED)로 끝난 설문 안건이나 자유 안건의 다음 회차를 연다 (V-04). 자동으로 열리지 않고 멤버가 직접 연다.
+     * 미결(EXPIRED)로 끝난 설문 안건이나 자유 안건의 다음 회차를 연다 (V-04). 자동으로 열리지 않고 멤버가 직접 연다. 투표 중(VOTING)이어도 기한을
+     * 기다리지 않고 열 수 있고, 그러면 지금 회차는 미결로 닫히며 그 표는 다음 회차로 넘어가지 않는다. 마지막 표와 거의 동시에 누르면 방 잠금으로 한 쪽만 처리되어,
+     * 표가 먼저면 결정된 안건이라 AGENDA_NOT_REOPENABLE이 된다.
      *
      * <p>투표 자격자는 지금 방에 남은 멤버 전원이다. 설문 안건의 선지는 남은 멤버의 설문 답과 직전 회차에 남은 멤버가 추가한 예산 선지로 다시 만든다. 남은 멤버 중
      * 이 항목에 답한 사람이 없으면 직전 회차 선지를 그대로 옮긴다. 자유 안건은 직전 회차 선지를 그대로 옮긴다. 두 명이 동시에 눌러도 방 잠금으로 한 명씩 처리되어 두
@@ -715,7 +717,8 @@ public class AgendaService {
                 && previous.getSubject() != AgendaSubject.CUSTOM) {
             throw new BusinessException(CommonErrorCode.INVALID_STATUS);
         }
-        if (!previous.getSubject().isReopenable() || previous.getStatus() != AgendaStatus.EXPIRED) {
+        if (!previous.getSubject().isReopenable()
+                || previous.getStatus() == AgendaStatus.RESOLVED) {
             throw new BusinessException(AgendaErrorCode.AGENDA_NOT_REOPENABLE);
         }
         // 자유 안건은 subject가 모두 CUSTOM이라 제목까지 봐야 같은 주제의 최신 회차를 찾는다
@@ -729,6 +732,7 @@ public class AgendaService {
                     AgendaErrorCode.AGENDA_ALREADY_REOPENED, Map.of("agendaId", latest.getId()));
         }
 
+        boolean closedEarly = previous.getStatus() == AgendaStatus.VOTING;
         AgendaItem next = previous.openNextRound(roomMemberService.countActiveMembers(roomId), now);
         try {
             agendaItemRepository.saveAndFlush(next);
@@ -737,6 +741,10 @@ public class AgendaService {
             throw new BusinessException(AgendaErrorCode.AGENDA_ALREADY_REOPENED);
         }
         agendaOptionRepository.saveAll(nextRoundOptions(roomId, previous, next));
+        // 닫힌 회차도 기록해야 그 회차 카드를 보던 멤버의 화면이 다시 불러와 투표 버튼이 사라진다
+        if (closedEarly) {
+            agendaChangePublisher.expired(me, previous);
+        }
         agendaChangePublisher.opened(me, next);
 
         return toDetail(next, me);

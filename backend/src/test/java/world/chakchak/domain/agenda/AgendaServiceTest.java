@@ -2386,6 +2386,32 @@ class AgendaServiceTest {
                 assertThat(opened.getValue().getRound()).isEqualTo(2);
                 verifyNoMoreInteractions(agendaChangePublisher);
             }
+
+            @Test
+            @DisplayName("투표 중인 안건이면 기한 전이어도 지금 회차를 미결로 닫고, 닫은 기록과 열린 기록을 나를 행위자로 차례로 남긴다")
+            void closesVotingRoundEarly() {
+                AgendaItem voting = votingAgenda(NOW.plusDays(1));
+                givenLockedRoomAndMember(me);
+                givenAgenda(voting);
+                givenLatestRound(voting);
+                givenSavedNextRound();
+                given(surveyResponseService.getActiveMemberResponses(ROOM_ID))
+                        .willReturn(List.of(answer(me, 600_000L)));
+                given(agendaOptionRepository.findAllProposedByActiveMembers(voting.getId()))
+                        .willReturn(List.of());
+                captureSavedOptions();
+
+                AgendaDetailResponse response = open(voting);
+
+                assertThat(voting.getStatus()).isEqualTo(AgendaStatus.EXPIRED);
+                assertThat(response.round()).isEqualTo(2);
+                assertThat(response.status()).isEqualTo(AgendaStatus.VOTING);
+                InOrder order = inOrder(agendaChangePublisher);
+                order.verify(agendaChangePublisher).expired(me, voting);
+                order.verify(agendaChangePublisher)
+                        .opened(eq(me), argThat(next -> next.getRound() == 2));
+                verifyNoMoreInteractions(agendaChangePublisher);
+            }
         }
 
         @Nested
@@ -2427,14 +2453,16 @@ class AgendaServiceTest {
             }
 
             @Test
-            @DisplayName("아직 투표 중인 설문 안건이면 AGENDA_NOT_REOPENABLE을 던진다")
-            void rejectsVotingAgenda() {
-                AgendaItem voting = votingAgenda(NOW.plusDays(1));
+            @DisplayName("이미 결정된 설문 안건이면 AGENDA_NOT_REOPENABLE을 던진다")
+            void rejectsResolvedAgenda() {
+                AgendaItem resolved = votingAgenda(NOW.plusDays(1));
+                resolved.resolve(budget(resolved, 600_000L, 0, null), NOW);
                 givenLockedRoomAndMember(me);
-                givenAgenda(voting);
+                givenAgenda(resolved);
 
-                assertError(() -> open(voting), AgendaErrorCode.AGENDA_NOT_REOPENABLE);
+                assertError(() -> open(resolved), AgendaErrorCode.AGENDA_NOT_REOPENABLE);
                 verify(agendaItemRepository, never()).saveAndFlush(any());
+                verifyNoInteractions(agendaChangePublisher);
             }
 
             @Test
