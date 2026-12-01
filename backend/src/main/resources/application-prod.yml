@@ -3,6 +3,10 @@ spring:
     url: ${DB_URL}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
+    # 부하테스트에서 기본값 10은 동시 600명부터 커넥션 대기로 막혔고, 20은 CPU 한계(750명)까지 버텼다.
+    # 배포는 컨테이너를 교체하므로 서버가 쓰는 커넥션은 풀 하나분이고, RDS max_connections(60) 안에 들어간다.
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:20}
 
 server:
   forward-headers-strategy: native
