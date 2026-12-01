@@ -232,6 +232,8 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
         </div>
       )}
 
+      {item.status === "VOTING" && a && a.status === "VOTING" && a.votedCount < a.totalVoter && <PendingVoters agenda={a} />}
+
       {rejectOpen && rejectOption && (
         <form
           className="stack"
@@ -355,6 +357,55 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
       <AgendaComments agendaId={item.agendaId} closed={item.status !== "VOTING"} />
       {dialog}
     </section>
+  );
+}
+
+/**
+ * 투표 중인 안건에서 아직 고르지 않은 사람.
+ * 안건이 열린 뒤 들어온 사람은 투표 대상이 아니다. 방 인원과 투표 대상 수가 같으면 그런 사람이 없으니 이름을 보여 주고,
+ * 다르면 누가 대상인지 화면에서 알 수 없어 인원만 보여 준다
+ */
+function PendingVoters({ agenda }: { agenda: AgendaDetailResponse }) {
+  const { room, myMember } = useRoom();
+  const left = agenda.totalVoter - agenda.votedCount;
+
+  if (room.members.length !== agenda.totalVoter) {
+    return (
+      <>
+        <div className="vote-pend">
+          <span className="lb">아직 투표 전</span>
+          <span className="faces" aria-hidden="true">
+            {Array.from({ length: Math.min(left, 5) }, (_, i) => (
+              <span key={i} className="av s blank" />
+            ))}
+          </span>
+          <span className="names">{left}명이 아직 안 골랐어요</span>
+        </div>
+        <p className="vote-late">안건이 열린 뒤 들어온 사람은 이번 투표에서 빠져서 인원만 보여 줘요</p>
+      </>
+    );
+  }
+
+  const votedIds = new Set(agenda.options.flatMap((o) => o.voters.map((v) => v.memberId)));
+  const unvoted = room.members.filter((m) => !votedIds.has(m.memberId));
+  if (unvoted.length === 0) return null;
+  const mineLeft = unvoted.some((m) => m.memberId === myMember?.memberId);
+
+  return (
+    <div className="vote-pend">
+      <span className="lb">아직 투표 전</span>
+      <Faces names={unvoted.map((m) => m.name)} />
+      <span className="names">
+        {unvoted.map((m, i) => (
+          <span key={m.memberId}>
+            {i > 0 && ", "}
+            {m.name}
+            {m.memberId === myMember?.memberId && <span className="me-mark">(나)</span>}
+          </span>
+        ))}
+      </span>
+      {mineLeft && <span className="mine">내 표가 남았어요</span>}
+    </div>
   );
 }
 

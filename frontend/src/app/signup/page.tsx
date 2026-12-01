@@ -9,15 +9,67 @@ import { ApiError, api, errorMessage } from "@/lib/api";
 import { safeNext } from "@/lib/hooks";
 
 // 백엔드 SignupRequest와 같은 규칙. 서버까지 가기 전에 칸마다 먼저 알려 준다.
-const EMAIL_RULE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// 모양(이름@도메인.끝)이 아예 아니면 형식 오류, 끝부분이 영문 두 글자 이상이 아니면(a@b.1, a@b.c) 끝부분 오류로 나눠 알린다
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_RULE = /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/;
 const PASSWORD_CHARS = /^[\x21-\x7E]*$/;
 // 영문, 숫자, 기호를 각각 하나 이상 넣어야 한다
 const PASSWORD_MIX = /^(?=.*[A-Za-z])(?=.*[0-9])(?=.*[\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E]).*$/;
 
-type Field = "name" | "email" | "password";
+// 이메일 오타 제안에 쓰는 흔한 도메인과 끝부분 오타. 막지 않고 알려 주기만 해서, 목록에 없는 회사 메일도 그대로 가입된다
+const COMMON_DOMAINS = [
+  "gmail.com",
+  "naver.com",
+  "daum.net",
+  "hanmail.net",
+  "kakao.com",
+  "nate.com",
+  "icloud.com",
+  "outlook.com",
+  "hotmail.com",
+  "yahoo.com",
+];
+const TLD_TYPOS: Record<string, string> = { con: "com", cmo: "com", ocm: "com", vom: "com", nte: "net", ner: "net" };
+
+/** 두 글자 사이 편집 거리. 한 글자 넣기·빼기·바꾸기와 옆 글자 뒤바꿈(gamil → gmail)을 한 번으로 센다 */
+function editDistance(a: string, b: string): number {
+  const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 0; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length];
+}
+
+/** 흔한 도메인과 두 글자 이내로 다르거나 끝부분이 흔한 오타면 고친 도메인을 준다. 맞는 주소거나 짐작이 안 되면 null */
+function suggestDomain(email: string): string | null {
+  const at = email.lastIndexOf("@");
+  if (at < 1) return null;
+  const domain = email.slice(at + 1).toLowerCase();
+  if (!domain.includes(".") || COMMON_DOMAINS.includes(domain)) return null;
+  let best: string | null = null;
+  let bestDistance = 3;
+  for (const candidate of COMMON_DOMAINS) {
+    const distance = editDistance(domain, candidate);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = candidate;
+    }
+  }
+  if (best) return best;
+  const parts = domain.split(".");
+  const tld = parts.pop() ?? "";
+  const fixed = TLD_TYPOS[tld];
+  return fixed ? `${parts.join(".")}.${fixed}` : null;
+}
+
+type Field = "name" | "email" | "password" | "passwordConfirm";
 type Errors = Partial<Record<Field, string>>;
 
-function validate(name: string, email: string, password: string): Errors {
+function validate(name: string, email: string, password: string, passwordConfirm: string): Errors {
   const errors: Errors = {};
   const n = name.trim();
   const m = email.trim();
@@ -25,24 +77,39 @@ function validate(name: string, email: string, password: string): Errors {
   else if (n.length > 50) errors.name = "이름은 50자 이하로 입력해 주세요.";
   if (!m) errors.email = "이메일을 입력해 주세요.";
   else if (m.length > 255) errors.email = "이메일은 255자 이하로 입력해 주세요.";
-  else if (!EMAIL_RULE.test(m)) errors.email = "이메일 형식이 아니에요. 예: name@example.com";
+  else if (!EMAIL_SHAPE.test(m)) errors.email = "이메일 형식이 아니에요. 예: name@example.com";
+  else if (!EMAIL_RULE.test(m)) errors.email = "이메일 끝부분을 확인해 주세요. 예: .com, .net";
   if (!password) errors.password = "비밀번호를 입력해 주세요.";
   else if (!PASSWORD_CHARS.test(password)) errors.password = "비밀번호는 공백 없이 영문, 숫자, 기호만 쓸 수 있어요.";
   else if (password.length < 8 || password.length > 64) errors.password = "비밀번호는 8자 이상 64자 이하로 입력해 주세요.";
   else if (!PASSWORD_MIX.test(password)) errors.password = "비밀번호에 영문, 숫자, 기호를 모두 넣어 주세요.";
+  if (!passwordConfirm) errors.passwordConfirm = "비밀번호를 한 번 더 입력해 주세요.";
+  else if (passwordConfirm !== password) errors.passwordConfirm = "비밀번호가 서로 달라요.";
   return errors;
 }
 
-const FIELD_ORDER: Field[] = ["name", "email", "password"];
+const FIELD_ORDER: Field[] = ["name", "email", "password", "passwordConfirm"];
+// 칸마다 입력칸 id. 가입하기를 눌렀을 때 처음 틀린 칸으로 옮겨 간다
+const FIELD_IDS: Record<Field, string> = { name: "name", email: "email", password: "password", passwordConfirm: "password-confirm" };
 
 // 입력칸 테두리는 box-shadow로 그리므로 에러 색도 box-shadow로 바꾼다
 const INVALID_INPUT: React.CSSProperties = { boxShadow: "inset 0 0 0 1.5px var(--accent-strong)" };
 
-function FieldMessage({ id, error, help }: { id: string; error?: string; help?: string }) {
+function FieldMessage({ id, error, help, ok }: { id: string; error?: string; help?: string; ok?: string }) {
   if (error) {
     return (
       <span id={id} className="help" role="alert" style={{ color: "var(--accent-strong)" }}>
         {error}
+      </span>
+    );
+  }
+  if (ok) {
+    return (
+      <span id={id} className="help ok">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3.5 8.5l3 3 6-6.5" />
+        </svg>
+        {ok}
       </span>
     );
   }
@@ -60,21 +127,34 @@ function SignupForm() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [passwordConfirm, setPasswordConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // 한 번 벗어난 칸만 에러를 보여 준다. 가입하기를 누르면 모든 칸을 보여 준다.
   const [touched, setTouched] = useState<Partial<Record<Field, boolean>>>({});
 
-  const errors = validate(name, email, password);
+  const errors = validate(name, email, password, passwordConfirm);
   const shown = (f: Field) => (touched[f] ? errors[f] : undefined);
   const touch = (f: Field) => setTouched((t) => ({ ...t, [f]: true }));
+  // 두 칸이 같고 비밀번호 규칙도 맞을 때만 맞았다고 알려 준다
+  const confirmOk = Boolean(passwordConfirm) && !errors.passwordConfirm && !errors.password;
+  const suggestion = suggestDomain(email.trim());
+
+  function applySuggestion() {
+    if (!suggestion) return;
+    const v = email.trim();
+    // 도메인만 바꾸고 @ 앞은 그대로 둔다
+    setEmail(`${v.slice(0, v.lastIndexOf("@") + 1)}${suggestion}`);
+    touch("email");
+    document.getElementById("email")?.focus();
+  }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setTouched({ name: true, email: true, password: true });
+    setTouched({ name: true, email: true, password: true, passwordConfirm: true });
     const first = FIELD_ORDER.find((f) => errors[f]);
     if (first) {
-      document.getElementById(first)?.focus();
+      document.getElementById(FIELD_IDS[first])?.focus();
       return;
     }
     setBusy(true);
@@ -144,11 +224,22 @@ function SignupForm() {
             onChange={(e) => setEmail(e.target.value)}
             onBlur={() => touch("email")}
             aria-invalid={!!shown("email")}
-            aria-describedby="email-msg"
+            aria-describedby={suggestion ? "email-msg email-sug" : "email-msg"}
             style={shown("email") ? INVALID_INPUT : undefined}
             required
           />
           <FieldMessage id="email-msg" error={shown("email")} />
+          {/* 흔한 오타면 고칠 곳을 알려 준다. 막지는 않는다 */}
+          {suggestion && (
+            <div id="email-sug" className="email-sug" aria-live="polite">
+              <span>
+                혹시 <em>{suggestion}</em>인가요?
+              </span>
+              <button type="button" onClick={applySuggestion}>
+                바꾸기
+              </button>
+            </div>
+          )}
         </div>
         <div className="f">
           <label htmlFor="password">비밀번호</label>
@@ -172,6 +263,34 @@ function SignupForm() {
             required
           />
           <FieldMessage id="password-msg" error={shown("password")} help="영문, 숫자, 기호를 모두 넣어 8자 이상" />
+        </div>
+        <div className="f">
+          <label htmlFor="password-confirm">비밀번호 확인</label>
+          <input
+            id="password-confirm"
+            className={confirmOk ? "in good" : "in"}
+            type="password"
+            autoComplete="new-password"
+            placeholder="위 비밀번호를 한 번 더"
+            maxLength={64}
+            value={passwordConfirm}
+            onChange={(e) => {
+              setPasswordConfirm(e.target.value);
+              // 치는 동안 바로 같은지 알려 준다. 위 비밀번호를 고쳐도 다시 맞춰 본다
+              if (e.target.value) touch("passwordConfirm");
+            }}
+            onBlur={() => touch("passwordConfirm")}
+            aria-invalid={!!shown("passwordConfirm")}
+            aria-describedby="password-confirm-msg"
+            style={shown("passwordConfirm") ? INVALID_INPUT : undefined}
+            required
+          />
+          <FieldMessage
+            id="password-confirm-msg"
+            error={shown("passwordConfirm")}
+            ok={confirmOk ? "비밀번호가 같아요" : undefined}
+            help="같은 비밀번호를 한 번 더 넣어 주세요"
+          />
         </div>
         {error && <Notice kind="err">{error}</Notice>}
         <button type="submit" className="btn btn-accent btn-lg" disabled={busy}>
