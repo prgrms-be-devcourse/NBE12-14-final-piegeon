@@ -88,6 +88,40 @@ class RoomTest {
             }
 
             @Test
+            @DisplayName("출발 1일 전에 만든 조율 방의 의견 기한은 출발일 0시로 제한된다")
+            void limitsDeadlineToStartOfDayWhenDepartureIsTomorrow() {
+                LocalDate startDate = NOW.toLocalDate().plusDays(1);
+                Room room =
+                        Room.create(
+                                "여름 여행",
+                                "부산",
+                                startDate,
+                                startDate.plusDays(2),
+                                "ABCD1234",
+                                RoomType.COORDINATED,
+                                Clock.fixed(NOW.atZone(SEOUL).toInstant(), SEOUL));
+
+                assertThat(room.getOpinionDeadlineAt()).isEqualTo(startDate.atStartOfDay());
+            }
+
+            @Test
+            @DisplayName("출발 2일 전에 만든 조율 방의 의견 기한은 출발일 0시로 제한된다")
+            void limitsDeadlineToStartOfDayWhenDepartureIsInTwoDays() {
+                LocalDate startDate = NOW.toLocalDate().plusDays(2);
+                Room room =
+                        Room.create(
+                                "여름 여행",
+                                "부산",
+                                startDate,
+                                startDate.plusDays(2),
+                                "ABCD1234",
+                                RoomType.COORDINATED,
+                                Clock.fixed(NOW.atZone(SEOUL).toInstant(), SEOUL));
+
+                assertThat(room.getOpinionDeadlineAt()).isEqualTo(startDate.atStartOfDay());
+            }
+
+            @Test
             @DisplayName("자유 방은 설문 없이 PLANNING으로 시작하고 의견 기한이 없다")
             void startsFreeRoomInPlanningWithoutDeadline() {
                 Room room = roomOf(RoomType.FREE);
