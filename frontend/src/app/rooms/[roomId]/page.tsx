@@ -48,7 +48,7 @@ function nextStep(room: RoomDetailResponse, mySubmitted: boolean, myTurn: Agenda
         title: "이 방은 닫혔어요",
         desc: room.surveyClosedAt
           ? "출발일 0시까지 정하지 못한 항목이 있었어요. 표가 동점이었거나 아무도 고르지 않았어요"
-          : "설문 마감까지 아무도 답을 내지 않았어요",
+          : "설문 마감까지 모두가 답을 내지 않았어요",
       };
   }
 }
