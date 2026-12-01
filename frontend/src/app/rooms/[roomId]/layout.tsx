@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
+import { BrandMark } from "@/components/BrandMark";
 import { ROOM_TYPE_LABEL, RoomProvider, findMyMember, isCoordinated, useRoomEvents } from "@/components/room";
 import { CopyButton, Loading, Notice, PlaneIcon, ThemeToggle } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
@@ -77,6 +78,7 @@ export default function RoomLayout({ children }: { children: React.ReactNode }) 
         <aside className="rail" aria-label="여행방">
           <div className="brand-row">
             <Link className="brand" href="/rooms" aria-label="착착, 내 여행방으로">
+              <BrandMark />
               착착
             </Link>
             <Link className="back" href="/rooms">
