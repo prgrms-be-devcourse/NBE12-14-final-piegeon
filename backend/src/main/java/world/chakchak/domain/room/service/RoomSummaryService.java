@@ -1,11 +1,10 @@
 package world.chakchak.domain.room.service;
 
 import java.time.Clock;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -53,68 +52,95 @@ public class RoomSummaryService {
         LocalDateTime since =
                 member.getLastSeenAt() == null ? member.getJoinedAt() : member.getLastSeenAt();
         LocalDateTime until = LocalDateTime.now(clock);
-        List<ChangeLog> changes =
-                changeLogRepository.findAfterSeenExcludingActor(roomId, member.getId(), since);
-        List<SummaryGroup> groups = summarize(changes);
+        List<ChangeLog> registrations =
+                changeLogRepository.findPlaceRegistrationsAfterSeenExcludingActor(
+                        roomId, member.getId(), since, EventKind.PLACE_REGISTERED);
+        List<ChangeLogRepository.SummaryLineProjection> summaryLines =
+                changeLogRepository.findSummaryLinesAfterSeenExcludingActor(
+                        roomId, member.getId(), since);
+        SummaryResult summary = summarize(summaryLines, registrations);
+        // 설문은 조율 방에만 있다. 조율 방이 아닌 방의 멤버에게는 설문 제출을 할 일로 보여 주지 않는다
         boolean surveyNotSubmitted =
-                surveyResponseRepository.findByRoomMember_Id(member.getId()).isEmpty();
+                access.getRoom().isCoordinated()
+                        && surveyResponseRepository.findByRoomMember_Id(member.getId()).isEmpty();
         return new SummaryResponse(
                 since,
                 until,
-                changes.size(),
-                groups,
+                summary.totalChanges(),
+                summary.groups(),
                 new SummaryResponse.NeedsMyAction(
                         surveyNotSubmitted,
                         unvotedAgendaProvider.findUnvotedAgendas(roomId, member.getId())));
     }
 
-    private List<SummaryGroup> summarize(List<ChangeLog> changes) {
-        Map<EventKind, List<String>> linesByKind = new LinkedHashMap<>();
-        Map<EventKind, Long> counts = new EnumMap<>(EventKind.class);
-        List<ChangeLog> registrations =
-                changes.stream()
-                        .filter(change -> change.getEventKind() == EventKind.PLACE_REGISTERED)
-                        .toList();
+    private SummaryResult summarize(
+            List<ChangeLogRepository.SummaryLineProjection> summaryLines,
+            List<ChangeLog> registrations) {
+        Map<EventKind, SummaryGroupAccumulator> groups = new EnumMap<>(EventKind.class);
+        long totalChanges = registrations.size();
+
+        for (ChangeLogRepository.SummaryLineProjection summaryLine : summaryLines) {
+            EventKind kind = EventKind.valueOf(summaryLine.getGroupKind());
+            SummaryGroupAccumulator group = groups.get(kind);
+            if (group == null) {
+                group =
+                        new SummaryGroupAccumulator(
+                                kind, summaryLine.getChangeCount(), summaryLine.getFirstId());
+                groups.put(kind, group);
+                totalChanges += summaryLine.getChangeCount();
+            }
+            if (group.lines.size() < MAX_LINES) {
+                group.lines.add(summaryLine.getLine());
+            }
+        }
+
         List<ChangeLog> validRegistrations =
-                activePlaceFilterProvider.filterActivePlaces(registrations);
-
-        for (ChangeLog change : changes) {
-            if (change.getEventKind() == EventKind.PLACE_REGISTERED
-                    && !validRegistrations.contains(change)) {
-                continue;
-            }
-            EventKind kind = change.getEventKind();
-            counts.merge(kind, 1L, Long::sum);
-            List<String> lines = linesByKind.computeIfAbsent(kind, ignored -> new ArrayList<>());
-            if (lines.size() < MAX_LINES) {
-                lines.add(
-                        kind == EventKind.SCHEDULE_CHANGED
-                                ? change.getCreatedAt().toLocalDate().toString()
-                                : change.getSummary());
-            }
+                activePlaceFilterProvider.filterActivePlaces(registrations).stream()
+                        .sorted(Comparator.comparing(ChangeLog::getId))
+                        .toList();
+        if (!validRegistrations.isEmpty()) {
+            groups.put(
+                    EventKind.PLACE_REGISTERED,
+                    new SummaryGroupAccumulator(
+                            EventKind.PLACE_REGISTERED,
+                            (long) validRegistrations.size(),
+                            validRegistrations.getFirst().getId(),
+                            validRegistrations.stream()
+                                    .limit(MAX_LINES)
+                                    .map(ChangeLog::getSummary)
+                                    .toList()));
         }
 
-        // 보드 변경은 개별 문구 대신 변경이 있었던 일차별 건수로 요약한다.
-        if (counts.containsKey(EventKind.SCHEDULE_CHANGED)) {
-            Map<LocalDate, Long> perDay = new LinkedHashMap<>();
-            changes.stream()
-                    .filter(change -> change.getEventKind() == EventKind.SCHEDULE_CHANGED)
-                    .forEach(change ->
-                            perDay.merge(change.getCreatedAt().toLocalDate(), 1L, Long::sum));
-            List<String> scheduleLines =
-                    perDay.entrySet().stream()
-                            .limit(MAX_LINES)
-                            .map(entry -> entry.getKey() + " 일정 " + entry.getValue() + "건 변경")
-                            .toList();
-            linesByKind.put(EventKind.SCHEDULE_CHANGED, scheduleLines);
+        List<SummaryGroup> summaries =
+                groups.values().stream()
+                        .sorted(Comparator.comparingLong(group -> group.firstId))
+                        .map(group ->
+                                new SummaryGroup(
+                                        Kind.valueOf(group.kind.name()),
+                                        group.count,
+                                        List.copyOf(group.lines)))
+                        .toList();
+        return new SummaryResult(totalChanges, summaries);
+    }
+
+    private record SummaryResult(long totalChanges, List<SummaryGroup> groups) {}
+
+    private static final class SummaryGroupAccumulator {
+        private final EventKind kind;
+        private final long count;
+        private final long firstId;
+        private final List<String> lines;
+
+        private SummaryGroupAccumulator(EventKind kind, long count, long firstId) {
+            this(kind, count, firstId, new ArrayList<>());
         }
 
-        return linesByKind.entrySet().stream()
-                .map(entry ->
-                        new SummaryGroup(
-                                Kind.valueOf(entry.getKey().name()),
-                                counts.get(entry.getKey()),
-                                List.copyOf(entry.getValue())))
-                .toList();
+        private SummaryGroupAccumulator(
+                EventKind kind, long count, long firstId, List<String> lines) {
+            this.kind = kind;
+            this.count = count;
+            this.firstId = firstId;
+            this.lines = new ArrayList<>(lines);
+        }
     }
 }

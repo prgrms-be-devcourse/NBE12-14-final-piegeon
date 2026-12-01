@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -17,6 +18,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import world.chakchak.domain.changelog.entity.ActionStatus;
 import world.chakchak.domain.changelog.entity.EntityType;
 import world.chakchak.domain.changelog.entity.EventKind;
+import world.chakchak.domain.changelog.event.RoomEvent;
 import world.chakchak.domain.changelog.service.ChangeLogService;
 import world.chakchak.domain.comment.dto.CommentListResponse;
 import world.chakchak.domain.comment.dto.CommentRequest;
@@ -37,6 +39,7 @@ import world.chakchak.domain.place.entity.PlaceCandidate;
 import world.chakchak.domain.place.entity.PlaceReaction;
 import world.chakchak.domain.place.entity.PlaceReactionType;
 import world.chakchak.domain.place.errorcode.PlaceErrorCode;
+import world.chakchak.domain.place.event.PlaceAgreementChangedEvent;
 import world.chakchak.domain.place.repository.PlaceCandidateRepository;
 import world.chakchak.domain.place.repository.PlaceReactionRepository;
 import world.chakchak.domain.room.entity.Room;
@@ -44,6 +47,7 @@ import world.chakchak.domain.room.entity.RoomMember;
 import world.chakchak.domain.room.entity.RoomStatus;
 import world.chakchak.domain.room.service.RoomMemberService;
 import world.chakchak.domain.room.service.RoomService;
+import world.chakchak.domain.schedule.service.ScheduleDayService;
 import world.chakchak.global.error.BusinessException;
 import world.chakchak.global.error.CommonErrorCode;
 
@@ -54,6 +58,8 @@ import world.chakchak.global.error.CommonErrorCode;
 @Service
 @RequiredArgsConstructor
 public class PlaceCandidateService {
+
+    static final String PLACE_AGREEMENT_CHANGED = "place.agreement_changed";
 
     // 여행 하루에 올릴 수 있는 후보 수 (한도 = 여행 일수 x 10)
     private static final int CANDIDATES_PER_DAY = 10;
@@ -72,6 +78,9 @@ public class PlaceCandidateService {
     private final PlaceReactionRepository placeReactionRepository;
     private final CommentService commentService;
     private final ChangeLogService changeLogService;
+    private final ScheduleDayService scheduleDayService;
+    // 변경 기록에 남기지 않는 실시간 소식(반응)을 보낸다. 커밋된 뒤에 SSE로 나간다 (ChangeLogStreamListener)
+    private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -81,6 +90,8 @@ public class PlaceCandidateService {
 
     /**
      * 장소 후보를 등록하고, 올린 사람의 "가고 싶어요"를 함께 남긴다. (P-02)
+     *
+     * <p>조율 방이 아닌 방은 전원 동의 없이 같은 트랜잭션에서 바로 확정해서, 올리자마자 일정에 넣을 수 있다. (ADR 0002)
      *
      * <p>@Transactional을 붙이지 않는다. Google 조회까지 트랜잭션에 넣으면 외부 API를 기다리는 동안 방 잠금을 잡고 있게 된다. 그래서 멤버·방
      * 상태를 짧은 읽기 트랜잭션으로 먼저 확인하고, 통과한 요청만 Google을 부른 뒤, 잠금부터 저장까지를 TransactionTemplate으로 묶는다. 먼저 확인하지
@@ -96,7 +107,11 @@ public class PlaceCandidateService {
         readOnly.setReadOnly(true);
         readOnly.executeWithoutResult(status -> {
             RoomMember member = roomMemberService.getActiveMember(roomId, userId);
-            requirePlanning(member.getRoom());
+            Room room = member.getRoom();
+            requirePlanning(room);
+            // 한도가 찼거나 이미 올라온 장소면 Google을 불러도 어차피 거절된다. 부르기 전에 돌려보낸다.
+            // 잠금 없이 본 값이라 아래 잠금 안에서 한 번 더 본다
+            requireRoomForCandidate(room, googlePlaceId);
         });
 
         GooglePlace place =
@@ -115,6 +130,23 @@ public class PlaceCandidateService {
         }
     }
 
+    // 후보 한도(여행 일수 × 10)가 남았고, 같은 장소가 아직 올라오지 않았는지 본다
+    private void requireRoomForCandidate(Room room, String googlePlaceId) {
+        long limit = limitOf(room);
+        if (placeCandidateRepository.countByRoom(room) >= limit) {
+            throw new BusinessException(
+                    PlaceErrorCode.PLACE_LIMIT_EXCEEDED, new PlaceLimitExceededData(limit));
+        }
+
+        Optional<PlaceCandidate> existing =
+                placeCandidateRepository.findByRoomAndGooglePlaceId(room, googlePlaceId);
+        if (existing.isPresent()) {
+            throw new BusinessException(
+                    PlaceErrorCode.PLACE_ALREADY_REGISTERED,
+                    new PlaceAlreadyRegisteredData(existing.get().getId()));
+        }
+    }
+
     // 잠금 → 멤버 확인 → 상태 확인 → 한도·중복 확인 → 저장 (명세 1-4)
     private PlaceCandidateItem registerInTransaction(Long roomId, Long userId, GooglePlace place) {
         // 반드시 첫 쿼리. 방을 먼저 읽어 두면 잠금만 걸리고 값은 새로 읽지 않아 낡은 상태로 판단하게 된다.
@@ -126,19 +158,7 @@ public class PlaceCandidateService {
         // 앞에서 봤어도 잠금 안에서 다시 본다. Google을 기다리는 사이 상태가 바뀌었을 수 있다
         requirePlanning(room);
 
-        long limit = limitOf(room);
-        if (placeCandidateRepository.countByRoom(room) >= limit) {
-            throw new BusinessException(
-                    PlaceErrorCode.PLACE_LIMIT_EXCEEDED, new PlaceLimitExceededData(limit));
-        }
-
-        Optional<PlaceCandidate> existing =
-                placeCandidateRepository.findByRoomAndGooglePlaceId(room, place.googlePlaceId());
-        if (existing.isPresent()) {
-            throw new BusinessException(
-                    PlaceErrorCode.PLACE_ALREADY_REGISTERED,
-                    new PlaceAlreadyRegisteredData(existing.get().getId()));
-        }
+        requireRoomForCandidate(room, place.googlePlaceId());
 
         PlaceCandidate candidate =
                 placeCandidateRepository.save(
@@ -153,10 +173,21 @@ public class PlaceCandidateService {
                                 member));
         placeReactionRepository.save(
                 PlaceReaction.create(candidate, member, PlaceReactionType.WANT));
+        // 조율 방이 아닌 방은 동의 절차가 없다. 올린 순간 확정이다
+        if (!room.isCoordinated()) {
+            candidate.confirm(clock);
+        }
 
-        // TODO change_log PLACE_REGISTERED 기록 (PR #32에서 ChangeLogService가 빠짐. 기록 방식이 다시 정해지면 추가)
-
-        // TODO 커밋 후 SSE place.registered (data는 이 메서드의 응답과 같은 객체)
+        // 예: "광장시장: 후보로 올라왔어요". 기록이 남으면 커밋 뒤 activity로 방 전원에게 간다.
+        // 자유 방은 올리는 순간 확정이라 후보가 아니다. "광장시장: 가고 싶은 곳에 추가됐어요"로 남긴다
+        changeLogService.record(
+                room,
+                member,
+                EntityType.PLACE_CANDIDATE,
+                candidate.getId(),
+                EventKind.PLACE_REGISTERED,
+                ActionStatus.CREATE,
+                candidate.getName() + (room.isCoordinated() ? ": 후보로 올라왔어요" : ": 가고 싶은 곳에 추가됐어요"));
 
         // 칸 계산용 인원도 잠금 안에서 센다. 잠금 밖에서 세면 그 사이 들어오거나 나간 사람이 반영되지 않는다.
         long activeMemberCount = roomMemberService.countActiveMembers(roomId);
@@ -169,7 +200,9 @@ public class PlaceCandidateService {
                 candidate.getName(),
                 candidate.getAddress(),
                 candidate.getPlaceType(),
-                PlaceStage.of(false, 1, activeMemberCount),
+                PlaceDetailResponse.CategoryLabel.of(
+                        PlaceCategory.fromGoogleType(candidate.getPlaceType())),
+                PlaceStage.of(candidate.isConfirmed(), 1, activeMemberCount),
                 1,
                 List.of(me),
                 0,
@@ -239,15 +272,17 @@ public class PlaceCandidateService {
         Room room = roomService.getForUpdate(roomId);
         RoomMember me = roomMemberService.getActiveMember(roomId, userId);
         PlaceCandidate candidate = getReactableCandidate(room, placeId);
+        Optional<PlaceReaction> mine =
+                placeReactionRepository.findByPlaceCandidateAndMember(candidate, me);
+        // 같은 버튼을 다시 보냈다. 바뀐 게 없으니 이력도 소식도 남기지 않는다
+        if (mine.isPresent() && mine.get().getReaction() == reaction) {
+            return toDetail(roomId, candidate);
+        }
         PlaceStage before = currentStage(candidate, roomId);
 
-        placeReactionRepository
-                .findByPlaceCandidateAndMember(candidate, me)
-                .ifPresentOrElse(
-                        mine -> mine.change(reaction),
-                        () ->
-                                placeReactionRepository.save(
-                                        PlaceReaction.create(candidate, me, reaction)));
+        mine.ifPresentOrElse(
+                existing -> existing.change(reaction),
+                () -> placeReactionRepository.save(PlaceReaction.create(candidate, me, reaction)));
 
         return detailAfterChange(room, me, candidate, before);
     }
@@ -262,11 +297,15 @@ public class PlaceCandidateService {
         Room room = roomService.getForUpdate(roomId);
         RoomMember me = roomMemberService.getActiveMember(roomId, userId);
         PlaceCandidate candidate = getReactableCandidate(room, placeId);
+        Optional<PlaceReaction> mine =
+                placeReactionRepository.findByPlaceCandidateAndMember(candidate, me);
+        // 누른 게 없다. 바뀐 게 없으니 이력도 소식도 남기지 않는다
+        if (mine.isEmpty()) {
+            return toDetail(roomId, candidate);
+        }
         PlaceStage before = currentStage(candidate, roomId);
 
-        placeReactionRepository
-                .findByPlaceCandidateAndMember(candidate, me)
-                .ifPresent(placeReactionRepository::delete);
+        placeReactionRepository.delete(mine.get());
 
         return detailAfterChange(room, me, candidate, before);
     }
@@ -316,25 +355,24 @@ public class PlaceCandidateService {
                 EventKind.PLACE_CONFIRMED,
                 ActionStatus.CONFIRM,
                 candidate.getName() + ": 확정됐어요");
-        // TODO 커밋 후 SSE place.confirmed (data는 PlaceConfirmedEvent(placeId, confirmedAt))
         return new PlaceConfirmResponse(candidate.getId(), candidate.getConfirmedAt());
     }
 
     /**
-     * 장소 후보를 지운다. 방 멤버 누구나 지울 수 있고, 확정 전인 장소만 지울 수 있다. (P-07)
+     * 장소 후보를 지운다. 방 멤버 누구나 지울 수 있다. 조율 방은 확정 전인 장소만, 조율 방이 아닌 방은 일정에 들어 있지 않은 장소만 지울 수 있다. (P-07)
      *
      * <p>완전히 지우므로 같은 장소를 다시 올릴 수 있다. 반응과 코멘트가 후보를 가리키고 있어서 그것부터 지운다.
      *
      * @throws BusinessException 방이 없으면 ROOM_NOT_FOUND, 활동 멤버가 아니면 FORBIDDEN, 방이 PLANNING이 아니면
-     *     INVALID_STATUS, 없거나 다른 방의 후보면 PLACE_CANDIDATE_NOT_FOUND, 확정된 후보면 PLACE_ALREADY_CONFIRMED
+     *     INVALID_STATUS, 없거나 다른 방의 후보면 PLACE_CANDIDATE_NOT_FOUND, 조율 방에서 확정된 후보면
+     *     PLACE_ALREADY_CONFIRMED, 조율 방이 아닌 방에서 일정 블록이 가리키는 후보면 PLACE_IN_SCHEDULE
      */
     @Transactional
     public void delete(Long roomId, Long placeId, Long userId) {
         // 반드시 첫 쿼리. 지우는 동안 다른 사람이 반응을 누르거나 확정하지 못하게 한 사람씩 처리한다
         Room room = roomService.getForUpdate(roomId);
         RoomMember me = roomMemberService.getActiveMember(roomId, userId);
-        // 확정된 장소는 일정 블록이 가리킬 수 있어서 지우지 않는다. 그래서 확정 전 후보는 일정에서 쓰이지 않는다
-        PlaceCandidate candidate = getReactableCandidate(room, placeId);
+        PlaceCandidate candidate = getDeletableCandidate(room, placeId);
         // 코멘트 작성은 방을 잠그지 않는다. 후보 행을 잠가서, 저장 중인 코멘트는 끝날 때까지 기다리고
         // 잠근 뒤에 오는 코멘트는 삭제가 끝날 때까지 기다리게 한다
         placeCandidateRepository.findByIdForUpdate(candidate.getId());
@@ -353,7 +391,6 @@ public class PlaceCandidateService {
                 EventKind.PLACE_DELETED,
                 ActionStatus.DELETE,
                 candidate.getName() + ": 삭제됐어요");
-        // TODO 커밋 후 SSE place.deleted (data는 placeId)
     }
 
     /**
@@ -494,6 +531,23 @@ public class PlaceCandidateService {
         return candidate;
     }
 
+    // 지울 수 있는 후보. 잠금 안에서 확인한다.
+    // 조율 방은 확정된 장소를 지우지 않는다. 확정된 장소는 일정 블록이 가리킬 수 있고, 확정 전 후보는 일정에서 쓰이지 않는다.
+    // 조율 방이 아닌 방은 모든 장소가 확정이라, 일정 블록이 가리키는지를 직접 본다. 일정 쓰기도 방을 잠그므로 확인 뒤에 블록이 생기지 않는다
+    private PlaceCandidate getDeletableCandidate(Room room, Long placeId) {
+        if (room.isCoordinated()) {
+            return getReactableCandidate(room, placeId);
+        }
+        if (room.getStatus() != RoomStatus.PLANNING) {
+            throw new BusinessException(CommonErrorCode.INVALID_STATUS);
+        }
+        PlaceCandidate candidate = getCandidateInRoom(room.getId(), placeId);
+        if (scheduleDayService.isPlaceInSchedule(candidate.getId())) {
+            throw new BusinessException(PlaceErrorCode.PLACE_IN_SCHEDULE);
+        }
+        return candidate;
+    }
+
     // 버튼을 누르기 전 칸. 누른 뒤 칸과 비교해서, 바뀌었으면 변경 이력을 남긴다. 나간 사람은 세지 않는다
     private PlaceStage currentStage(PlaceCandidate candidate, Long roomId) {
         long wantCount =
@@ -503,7 +557,7 @@ public class PlaceCandidateService {
                 candidate.isConfirmed(), wantCount, roomMemberService.countActiveMembers(roomId));
     }
 
-    // 바뀐 반응으로 상세를 다시 만들고, 칸이 바뀌었으면 변경 이력을 남긴다.
+    // 반응이 실제로 바뀐 뒤에만 부른다. 바뀐 반응으로 상세를 다시 만들고, 칸이 바뀌었으면 변경 이력을 남긴다.
     // 같은 트랜잭션 안이라 방금 바꾼 반응이 상세에 그대로 보인다
     private PlaceDetailResponse detailAfterChange(
             Room room, RoomMember me, PlaceCandidate candidate, PlaceStage before) {
@@ -523,7 +577,14 @@ public class PlaceCandidateService {
                             + " → "
                             + detail.stage().getLabel());
         }
-        // TODO 커밋 후 SSE place.reaction_changed (보드 카드 갱신용. 명세에 data 모양이 정해지면 추가)
+        // 칸이 그대로여도 가고 싶어요 수는 바뀌었을 수 있다. 기록 없이 소식만 보내서 다른 사람 보드를 새로 그리게 한다
+        eventPublisher.publishEvent(
+                new RoomEvent(
+                        room.getId(),
+                        null,
+                        PLACE_AGREEMENT_CHANGED,
+                        new PlaceAgreementChangedEvent(
+                                candidate.getId(), detail.stage(), detail.agreeCount())));
         return detail;
     }
 
@@ -563,6 +624,8 @@ public class PlaceCandidateService {
                 candidate.getName(),
                 candidate.getAddress(),
                 candidate.getPlaceType(),
+                PlaceDetailResponse.CategoryLabel.of(
+                        PlaceCategory.fromGoogleType(candidate.getPlaceType())),
                 PlaceStage.of(candidate.isConfirmed(), agreedBy.size(), activeMemberCount),
                 agreedBy.size(),
                 agreedBy,

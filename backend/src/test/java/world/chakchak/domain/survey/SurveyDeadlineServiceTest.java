@@ -21,6 +21,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import world.chakchak.domain.agenda.service.AgendaChangePublisher;
 import world.chakchak.domain.agenda.service.AgendaService;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomStatus;
@@ -34,14 +35,15 @@ class SurveyDeadlineServiceTest {
 
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final LocalDateTime NOW = LocalDateTime.of(2027, 6, 1, 12, 0);
-    // 출발일 2027-07-01의 전날 00:00
-    private static final LocalDateTime D_MINUS_1 = LocalDateTime.of(2027, 6, 30, 0, 0);
+    // 출발일 2027-07-01 00:00
+    private static final LocalDateTime D_DAY = LocalDateTime.of(2027, 7, 1, 0, 0);
     private static final Long ROOM_ID = 1L;
 
     @Mock private RoomService roomService;
     @Mock private RoomMemberService roomMemberService;
     @Mock private SurveyResponseService surveyResponseService;
     @Mock private AgendaService agendaService;
+    @Mock private AgendaChangePublisher agendaChangePublisher;
     @Mock private Clock clock;
 
     @InjectMocks private SurveyDeadlineService surveyDeadlineService;
@@ -108,10 +110,11 @@ class SurveyDeadlineServiceTest {
 
                 assertThat(room.getSurveyClosedAt()).isEqualTo(deadline);
                 verify(agendaService).openSurveyAgendas(room, deadline);
+                verify(agendaChangePublisher, never()).roomExpired(any());
             }
 
             @Test
-            @DisplayName("의견 마감이 지났는데 제출이 0건이면 방이 EXPIRED가 되고 안건을 열지 않는다")
+            @DisplayName("의견 마감이 지났는데 제출이 0건이면 방이 EXPIRED가 되고 안건을 열지 않고 방 상태 변경을 알린다")
             void expiresRoomWithoutResponses() {
                 givenLockedRoomAt(room.getOpinionDeadlineAt());
                 given(roomMemberService.countActiveMembers(ROOM_ID)).willReturn(2L);
@@ -122,6 +125,7 @@ class SurveyDeadlineServiceTest {
                 assertThat(room.getStatus()).isEqualTo(RoomStatus.EXPIRED);
                 assertThat(room.getSurveyClosedAt()).isNull();
                 verifyNoInteractions(agendaService);
+                verify(agendaChangePublisher).roomExpired(room);
             }
         }
 
@@ -129,9 +133,9 @@ class SurveyDeadlineServiceTest {
         class Failure {
 
             @Test
-            @DisplayName("잠금을 기다리는 사이 D-1이 됐으면 설문을 마감하지 않고 최종 집계에 맡긴다")
-            void skipsAtDayBeforeDeparture() {
-                givenLockedRoomAt(D_MINUS_1);
+            @DisplayName("잠금을 기다리는 사이 D-DAY가 됐으면 설문을 마감하지 않고 최종 집계에 맡긴다")
+            void skipsAtDepartureDay() {
+                givenLockedRoomAt(D_DAY);
 
                 surveyDeadlineService.closeOverdueSurvey(ROOM_ID);
 
@@ -152,6 +156,17 @@ class SurveyDeadlineServiceTest {
                 surveyDeadlineService.closeOverdueSurvey(ROOM_ID);
 
                 verify(agendaService, never()).openSurveyAgendas(any(), any());
+            }
+
+            @Test
+            @DisplayName("잠금을 기다리는 사이 방이 이미 만료됐으면 방 상태 변경을 다시 알리지 않는다")
+            void doesNotNotifyAgainWhenAlreadyExpired() {
+                ReflectionTestUtils.setField(room, "status", RoomStatus.EXPIRED);
+                givenLockedRoomAt(room.getOpinionDeadlineAt());
+
+                surveyDeadlineService.closeOverdueSurvey(ROOM_ID);
+
+                verifyNoInteractions(agendaService, agendaChangePublisher);
             }
         }
     }

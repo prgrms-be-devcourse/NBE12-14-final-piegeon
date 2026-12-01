@@ -60,10 +60,22 @@ export function dateLabel(date: string): string {
   return `${p.mo}월 ${p.d}일 (${weekday(date)})`;
 }
 
+/** "12월 18일 금요일" */
+export function longDate(date: string): string {
+  const p = parts(date);
+  return `${p.mo}월 ${p.d}일 ${weekday(date)}요일`;
+}
+
 /** "12.18 금" */
 export function shortDate(date: string): string {
   const p = parts(date);
   return `${p.mo}.${p.d} ${weekday(date)}`;
+}
+
+/** "12.13 (일)". 티켓의 좁은 칸에 쓴다 */
+export function dotDate(date: string): string {
+  const p = parts(date);
+  return `${p.mo}.${p.d} (${weekday(date)})`;
 }
 
 /** 여행 일수 (끝 날 포함) */
@@ -128,4 +140,26 @@ export function won(amount: number): string {
 /** 이름의 첫 글자 (아바타) */
 export function initial(name: string): string {
   return Array.from(name.trim())[0] ?? "?";
+}
+
+/** 이름 뒤에 을/를을 붙인다. 받침이 있으면 "을", 없으면 "를". 한글로 끝나지 않으면 "을(를)" */
+export function withObject(word: string): string {
+  const code = word.charCodeAt(word.length - 1) - 0xac00;
+  if (code < 0 || code > 11171) return `${word}을(를)`;
+  return `${word}${code % 28 === 0 ? "를" : "을"}`;
+}
+
+/** 메모처럼 짧게 남긴 글의 시각: "방금", "5분 전", "2시간 전", "어제", "그제", "11월 3일" */
+export function ago(value: string): string {
+  const ms = toEpoch(parts(nowKst())) - toEpoch(parts(value));
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 1) return "방금";
+  if (minutes < 60) return `${minutes}분 전`;
+  const day = value.slice(0, 10);
+  const today = todayKst();
+  if (day === today) return `${Math.floor(minutes / 60)}시간 전`;
+  if (day === addDays(today, -1)) return "어제";
+  if (day === addDays(today, -2)) return "그제";
+  const p = parts(value);
+  return `${p.mo}월 ${p.d}일`;
 }

@@ -46,7 +46,9 @@ public class PlaceCandidateController {
             summary = "장소 후보 등록 (P-02)",
             description =
                     "Google 장소 ID로 후보를 올린다. 이름, 주소, 종류는 서버가 Google에서 다시 조회한다. "
-                            + "올린 사람의 '가고 싶어요'가 함께 저장된다.")
+                            + "올린 사람의 '가고 싶어요'가 함께 저장된다. 조율 방이 아닌 방에서는 올리는 순간 확정된다.")
+    // 한 번 부를 때마다 유료 Google 상세 조회가 나가서 사용자마다 횟수를 묶는다. 사람이 고르는 속도로는 넘지 않는다
+    @RateLimit(key = RateLimitKey.USER, limit = 30, perSeconds = 60)
     @PostMapping
     public ResponseEntity<ApiResponse<PlaceCandidateItem>> register(
             @PathVariable Long roomId,

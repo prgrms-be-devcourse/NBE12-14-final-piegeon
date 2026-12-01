@@ -59,8 +59,7 @@ public class RoomService {
                                 () -> new BusinessException(RoomErrorCode.INVITE_CODE_NOT_FOUND));
 
         NotJoinableReason notJoinableReason = resolveNotJoinableReason(room.getId(), userId);
-        int memberCount =
-                Math.toIntExact(roomMemberRepository.countByRoom_IdAndLeftAtIsNull(room.getId()));
+        long memberCount = roomMemberRepository.countByRoom_IdAndLeftAtIsNull(room.getId());
         return InvitePreviewResponse.from(room, memberCount, notJoinableReason);
     }
 
@@ -87,8 +86,7 @@ public class RoomService {
 
         RoomMember member = roomMemberService.addMember(room, userId);
         changeLogService.recordMemberJoined(room, member);
-        boolean surveyRequired = room.getStatus() != RoomStatus.FINALIZED;
-        return new JoinRoomResponse(room.getId(), member.getId(), surveyRequired);
+        return new JoinRoomResponse(room.getId(), member.getId(), room.isSurveyRequiredOnJoin());
     }
 
     private NotJoinableReason resolveNotJoinableReason(Long roomId, Long userId) {
@@ -119,7 +117,7 @@ public class RoomService {
                                         member.getJoinedAt(),
                                         member.getSurveySubmitted()))
                         .toList();
-        return RoomDetailResponse.from(room, members);
+        return RoomDetailResponse.from(room, activeMember.getId(), members);
     }
 
     @Transactional
@@ -164,18 +162,18 @@ public class RoomService {
                 .orElseThrow(() -> new BusinessException(RoomErrorCode.ROOM_NOT_FOUND));
     }
 
-    /** 의견 마감이 지났는데 설문이 마감되지 않은 방을 찾는다 (13-1). D-1이 된 방은 최종 집계 대상이라 뺀다. */
+    /** 의견 마감이 지났는데 설문이 마감되지 않은 방을 찾는다 (13-1). D-DAY가 된 방은 최종 집계 대상이라 뺀다. */
     @Transactional(readOnly = true)
     public List<Long> findRoomIdsPastOpinionDeadline(LocalDateTime now) {
         return roomRepository.findRoomIdsPastOpinionDeadline(
-                RoomStatus.SURVEYING, now, now.toLocalDate().plusDays(1));
+                RoomStatus.SURVEYING, now, now.toLocalDate());
     }
 
-    /** D-1 최종 집계 대상 방을 찾는다. 조율 중(SURVEYING)이거나 최종 투표 중(REVIEWING)인 방이다. */
+    /** D-DAY 최종 집계 대상 방을 찾는다. 조율 중(SURVEYING)이거나 최종 투표 중(REVIEWING)인 방이다. */
     @Transactional(readOnly = true)
     public List<Long> findRoomIdsAtFinalTally(LocalDateTime now) {
         return roomRepository.findRoomIdsAtFinalTally(
-                List.of(RoomStatus.SURVEYING, RoomStatus.REVIEWING), now.toLocalDate().plusDays(1));
+                List.of(RoomStatus.SURVEYING, RoomStatus.REVIEWING), now.toLocalDate());
     }
 
     @Transactional(readOnly = true)
@@ -195,7 +193,7 @@ public class RoomService {
                                 request.startDate(),
                                 request.endDate(),
                                 inviteCode,
-                                RoomStatus.SURVEYING,
+                                request.type(),
                                 clock));
         RoomMember creator = roomMemberService.addCreator(room, userId);
         scheduleDayService.createForTrip(room);

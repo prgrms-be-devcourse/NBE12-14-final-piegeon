@@ -3,6 +3,7 @@ package world.chakchak.domain.room.dto;
 import java.time.LocalDate;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomStatus;
+import world.chakchak.domain.room.entity.RoomType;
 
 public record InvitePreviewResponse(
         Long roomId,
@@ -10,24 +11,26 @@ public record InvitePreviewResponse(
         String destination,
         LocalDate startDate,
         LocalDate endDate,
+        RoomType type,
         RoomStatus status,
-        int memberCount,
+        long memberCount,
         boolean joinable,
         NotJoinableReason notJoinableReason,
         boolean surveyRequired) {
 
     public static InvitePreviewResponse from(
-            Room room, int memberCount, NotJoinableReason notJoinableReason) {
+            Room room, long memberCount, NotJoinableReason notJoinableReason) {
         return new InvitePreviewResponse(
                 room.getId(),
                 room.getName(),
                 room.getDestination(),
                 room.getStartDate(),
                 room.getEndDate(),
+                room.getRoomType(),
                 room.getStatus(),
                 memberCount,
                 notJoinableReason == null,
                 notJoinableReason,
-                room.getStatus() != RoomStatus.FINALIZED);
+                room.isSurveyRequiredOnJoin());
     }
 }

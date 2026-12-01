@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useState } from "react";
-import { Cover, Loading, Notice } from "@/components/ui";
+import { useState, type CSSProperties } from "react";
+import { isCoordinated } from "@/components/room";
+import { Loading, Notice, PlaneIcon } from "@/components/ui";
 import { ApiError, api, errorMessage } from "@/lib/api";
 import { dDay, dateLabel, tripLength } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -33,9 +34,22 @@ export default function InvitePage() {
   }
 
   const p = preview.data;
+  const coordinated = p ? isCoordinated(p) : true;
+  // 자유 방은 늘 PLANNING이라 조율 안내가 맞지 않다. 만료만 알린다
+  const statusNotice = p && (coordinated || p.status === "EXPIRED") && {
+    SURVEYING: "설문 진행 중입니다.",
+    PLANNING: "일정 조율 중입니다. 하고 싶은 것과 피할 것 설문을 남겨주세요!",
+    REVIEWING: "일정 조율 완료! 지금 최종 일정 투표를 진행하고 있어요.",
+    FINALIZED: "모든 일정이 최종 확정되었습니다. 확정된 계획표를 확인하세요!",
+    EXPIRED: "만료된 초대입니다.",
+  }[p.status];
   return (
     <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: "32px 16px" }}>
-      <main className="card" style={{ width: "100%", maxWidth: 520, padding: 0, overflow: "hidden", gap: 0 }}>
+      {/* 초대장도 여행 목록과 같은 비행기 표 모양. 절취선 위는 여행지, 아래는 초대 내용 */}
+      <main
+        className={p ? "ticket" : "card"}
+        style={p ? ({ width: "100%", maxWidth: 520, "--cut": "120px" } as CSSProperties) : { width: "100%", maxWidth: 520, padding: 0, overflow: "hidden", gap: 0 }}
+      >
         {preview.loading && <Loading />}
         {preview.error && (
           <div className="stack" style={{ padding: 28 }}>
@@ -48,7 +62,16 @@ export default function InvitePage() {
         )}
         {p && (
           <>
-            <Cover destination={p.destination} style={{ height: 160, fontSize: 56 }} />
+            <div className="ticket-stub" style={{ padding: "20px 28px 16px" }}>
+              <span className="tk-top">
+                <span className="dd">{dDay(p.startDate, p.endDate)}</span>
+                <PlaneIcon size={30} />
+              </span>
+              <span className="dest" style={{ fontSize: 30 }}>
+                {p.destination}
+              </span>
+            </div>
+            <span className="ticket-cut" aria-hidden="true" />
             <div className="stack" style={{ padding: "24px 28px 28px", gap: 20 }}>
               <div className="stack" style={{ gap: 6 }}>
                 <span className="small muted">착착 여행방 초대</span>
@@ -58,21 +81,41 @@ export default function InvitePage() {
                 </p>
                 <p className="small muted">지금 {p.memberCount}명이 기다리고 있어요</p>
               </div>
-              <ol className="stack" style={{ margin: 0, paddingLeft: 20, gap: 8 }}>
-                <li>
-                  <b>1분 설문부터 해요</b>
-                  <br />
-                  <span className="small muted">예산, 숙소, 하루 속도, 하고 싶은 것, 피하고 싶은 것</span>
-                </li>
-                <li>
-                  <b>갈린 것만 같이 정해요</b>
-                </li>
-                <li>
-                  <b>가고 싶은 곳을 모아 일정을 짜요</b>
-                  <br />
-                  <span className="small muted">모두 동의하면 확정돼요</span>
-                </li>
-              </ol>
+              {statusNotice && <Notice kind="warn">{statusNotice}</Notice>}
+              {coordinated && (
+                <ol className="stack" style={{ margin: 0, paddingLeft: 20, gap: 8 }}>
+                  <li>
+                    <b>1분 설문부터 해요</b>
+                    <br />
+                    <span className="small muted">예산, 숙소, 하루 속도, 하고 싶은 것, 피하고 싶은 것</span>
+                  </li>
+                  <li>
+                    <b>갈린 것만 같이 정해요</b>
+                  </li>
+                  <li>
+                    <b>가고 싶은 곳을 모아 일정을 짜요</b>
+                    <br />
+                    <span className="small muted">모두 동의하면 확정돼요</span>
+                  </li>
+                </ol>
+              )}
+              {!coordinated && (
+                <ol className="stack" style={{ margin: 0, paddingLeft: 20, gap: 8 }}>
+                  <li>
+                    <b>설문 없이 바로 시작해요</b>
+                    <br />
+                    <span className="small muted">설문과 투표가 없는 방이에요</span>
+                  </li>
+                  <li>
+                    <b>가고 싶은 곳을 올려 일정을 같이 짜요</b>
+                    <br />
+                    <span className="small muted">올린 곳은 바로 일정에 넣을 수 있어요</span>
+                  </li>
+                  <li>
+                    <b>준비할 것은 메모 보드에 적어요</b>
+                  </li>
+                </ol>
+              )}
               {error && <Notice kind="err">{error}</Notice>}
               {p.notJoinableReason === "LOGIN_REQUIRED" && (
                 <div className="stack" style={{ gap: 8 }}>

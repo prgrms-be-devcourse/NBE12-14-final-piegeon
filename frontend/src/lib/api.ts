@@ -3,6 +3,7 @@ import type {
   AddItemResponse,
   AgendaDetailResponse,
   AgendaListResponse,
+  CreateAgendaRequest,
   ApiEnvelope,
   ChangeLogPageResponse,
   CommentListResponse,
@@ -11,6 +12,9 @@ import type {
   DayChangeResponse,
   InvitePreviewResponse,
   JoinRoomResponse,
+  MemoBoardResponse,
+  MemoCategoryResponse,
+  MemoResponse,
   PlaceBoardResponse,
   PlaceCandidateItem,
   PlaceConfirmResponse,
@@ -20,6 +24,7 @@ import type {
   RoomDetailResponse,
   RoomListResponse,
   ScheduleBoardResponse,
+  SwapDayResponse,
   SubmitSurveyRequest,
   SubmitSurveyResponse,
   SurveyMeResponse,
@@ -116,6 +121,8 @@ export const api = {
 
   // 같이 정하기
   agendas: (roomId: number | string) => get<AgendaListResponse>(`${room(roomId)}/agendas`),
+  createAgenda: (roomId: number | string, req: CreateAgendaRequest) =>
+    post<AgendaDetailResponse>(`${room(roomId)}/agendas`, req),
   agenda: (roomId: number | string, agendaId: number) =>
     get<AgendaDetailResponse>(`${room(roomId)}/agendas/${agendaId}`),
   vote: (roomId: number | string, agendaId: number, optionId: number, comment?: string) =>
@@ -162,10 +169,27 @@ export const api = {
   schedule: (roomId: number | string) => get<ScheduleBoardResponse>(`${room(roomId)}/schedule`),
   addItem: (roomId: number | string, dayId: number, req: AddItemRequest) =>
     post<AddItemResponse>(`${room(roomId)}/schedule-days/${dayId}/items`, req),
-  moveItem: (roomId: number | string, itemId: number, afterItemId: number | null, dayVersion: number) =>
+  moveItem: (
+    roomId: number | string,
+    itemId: number,
+    afterItemId: number | null,
+    dayVersion: number,
+    /** 다른 날로 옮길 때만 넣는다. 옮겨 갈 날의 id와, 보드에서 받은 그날의 version */
+    target?: { dayId: number; dayVersion: number },
+  ) =>
     patch<DayChangeResponse>(`${room(roomId)}/schedule-items/${itemId}/position`, {
       afterItemId,
       dayVersion,
+      // target이 없으면 undefined라 JSON에서 빠지고, 서버는 같은 날 안에서 옮긴다
+      targetDayId: target?.dayId,
+      targetDayVersion: target?.dayVersion,
+    }),
+  /** 두 날의 일정을 통째로 맞바꾼다. 두 날 모두 보드에서 받은 version을 보낸다 */
+  swapDays: (roomId: number | string, dayId: number, dayVersion: number, other: { dayId: number; dayVersion: number }) =>
+    patch<SwapDayResponse>(`${room(roomId)}/schedule-days/${dayId}/position`, {
+      dayVersion,
+      otherDayId: other.dayId,
+      otherDayVersion: other.dayVersion,
     }),
   updateItem: (
     roomId: number | string,
@@ -181,6 +205,20 @@ export const api = {
     }),
   deleteItem: (roomId: number | string, itemId: number, dayVersion: number) =>
     del<DayChangeResponse>(`${room(roomId)}/schedule-items/${itemId}?dayVersion=${dayVersion}`),
+
+  // 메모 보드 (자유 방). 조율 방에서는 모두 409 ROOM_TYPE_NOT_SUPPORTED
+  memoBoard: (roomId: number | string) => get<MemoBoardResponse>(`${room(roomId)}/memo-board`),
+  addMemoCategory: (roomId: number | string, name: string) =>
+    post<MemoCategoryResponse>(`${room(roomId)}/memo-categories`, { name }),
+  renameMemoCategory: (roomId: number | string, categoryId: number, name: string) =>
+    patch<MemoCategoryResponse>(`${room(roomId)}/memo-categories/${categoryId}`, { name }),
+  deleteMemoCategory: (roomId: number | string, categoryId: number) =>
+    del<void>(`${room(roomId)}/memo-categories/${categoryId}`),
+  addMemo: (roomId: number | string, categoryId: number, content: string) =>
+    post<MemoResponse>(`${room(roomId)}/memo-categories/${categoryId}/memos`, { content }),
+  updateMemo: (roomId: number | string, memoId: number, content: string) =>
+    patch<MemoResponse>(`${room(roomId)}/memos/${memoId}`, { content }),
+  deleteMemo: (roomId: number | string, memoId: number) => del<void>(`${room(roomId)}/memos/${memoId}`),
 
   // 변경 이력
   changeLogs: (roomId: number | string, cursor?: number | null, size = 20) =>

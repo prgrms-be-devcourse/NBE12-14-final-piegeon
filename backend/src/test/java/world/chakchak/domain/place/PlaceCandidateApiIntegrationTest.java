@@ -84,6 +84,28 @@ class PlaceCandidateApiIntegrationTest {
                         .contains("\"name\":\"여행자\"");
                 assertThat(placeCandidateRepository.countByRoom(room(roomId))).isEqualTo(1);
             }
+
+            @Test
+            @DisplayName("자유 방에서 올린 장소는 CONFIRMED이고 확정 요청 없이 일정 블록으로 넣을 수 있다")
+            void registersConfirmedPlaceInFreeRoom() throws java.lang.Exception {
+                String cookie = login();
+                long roomId = createRoom(cookie, "FREE");
+                given(placeSearchClient.findById("place-1"))
+                        .willReturn(Optional.of(googlePlace("place-1")));
+
+                HttpResponse<String> response = register(roomId, "place-1", cookie);
+
+                assertThat(response.statusCode()).isEqualTo(201);
+                assertThat(response.body())
+                        .contains("\"stage\":\"CONFIRMED\"")
+                        .containsPattern("\"confirmedAt\":\"[0-9T:.-]+\"");
+                long placeId = placeIdFrom(response.body());
+
+                HttpResponse<String> added = addScheduleItem(roomId, placeId, cookie);
+
+                assertThat(added.statusCode()).isEqualTo(201);
+                assertThat(added.body()).contains("\"code\":\"SCHEDULE_ITEM_CREATED\"");
+            }
         }
 
         @Nested
@@ -397,6 +419,45 @@ class PlaceCandidateApiIntegrationTest {
         class Exception {
 
             @Test
+            @DisplayName("자유 방에서 일정에 넣은 장소를 지우면 409 PLACE_IN_SCHEDULE이고, 일정에서 빼면 지울 수 있다")
+            void rejectsPlaceInScheduleInFreeRoom() throws java.lang.Exception {
+                String cookie = login();
+                long roomId = createRoom(cookie, "FREE");
+                given(placeSearchClient.findById("place-1"))
+                        .willReturn(Optional.of(googlePlace("place-1")));
+                long placeId = placeIdFrom(register(roomId, "place-1", cookie).body());
+                long itemId = itemIdFrom(addScheduleItem(roomId, placeId, cookie).body());
+
+                HttpResponse<String> rejected = delete(roomId, String.valueOf(placeId), cookie);
+
+                assertThat(rejected.statusCode()).isEqualTo(409);
+                assertThat(rejected.body()).contains("\"code\":\"PLACE_IN_SCHEDULE\"");
+                assertThat(get(roomId, "/" + placeId, cookie).statusCode()).isEqualTo(200);
+
+                assertThat(deleteScheduleItem(roomId, itemId, cookie).statusCode()).isEqualTo(200);
+                HttpResponse<String> deleted = delete(roomId, String.valueOf(placeId), cookie);
+
+                assertThat(deleted.statusCode()).isEqualTo(200);
+                assertThat(deleted.body()).contains("\"code\":\"PLACE_CANDIDATE_DELETED\"");
+            }
+
+            @Test
+            @DisplayName("조율 방에서는 확정된 장소를 지우면 409 PLACE_ALREADY_CONFIRMED다")
+            void rejectsConfirmedPlaceInCoordinatedRoom() throws java.lang.Exception {
+                String cookie = login();
+                long roomId = createRoom(cookie);
+                given(placeSearchClient.findById("place-1"))
+                        .willReturn(Optional.of(googlePlace("place-1")));
+                long placeId = placeIdFrom(register(roomId, "place-1", cookie).body());
+                assertThat(confirm(roomId, placeId, cookie).statusCode()).isEqualTo(200);
+
+                HttpResponse<String> response = delete(roomId, String.valueOf(placeId), cookie);
+
+                assertThat(response.statusCode()).isEqualTo(409);
+                assertThat(response.body()).contains("\"code\":\"PLACE_ALREADY_CONFIRMED\"");
+            }
+
+            @Test
             @DisplayName("placeId가 숫자가 아니면 400 INVALID_INPUT이다")
             void rejectsNonNumericId() throws java.lang.Exception {
                 String cookie = login();
@@ -599,6 +660,71 @@ class PlaceCandidateApiIntegrationTest {
                                 + "\"}",
                         cookie);
         Matcher matcher = Pattern.compile("\"roomId\":(\\d+)").matcher(response.body());
+        assertThat(matcher.find()).isTrue();
+        return Long.parseLong(matcher.group(1));
+    }
+
+    // 방 종류를 정해서 만든다. 조율 방이 아닌 방은 처음부터 PLANNING이다
+    private long createRoom(String cookie, String type) throws java.lang.Exception {
+        LocalDate start = LocalDate.now(ZoneId.of("Asia/Seoul")).plusDays(5);
+        HttpResponse<String> response =
+                post(
+                        "/api/rooms",
+                        "{\"name\":\"여행\",\"destination\":\"서울\",\"startDate\":\""
+                                + start
+                                + "\",\"endDate\":\""
+                                + start.plusDays(2)
+                                + "\",\"type\":\""
+                                + type
+                                + "\"}",
+                        cookie);
+        assertThat(response.statusCode()).isEqualTo(201);
+        Matcher matcher = Pattern.compile("\"roomId\":(\\d+)").matcher(response.body());
+        assertThat(matcher.find()).isTrue();
+        return Long.parseLong(matcher.group(1));
+    }
+
+    // 1일차 맨 앞에 블록으로 넣는다. 새 방의 날은 버전이 0이다
+    private HttpResponse<String> addScheduleItem(long roomId, long placeId, String cookie)
+            throws java.lang.Exception {
+        Long dayId =
+                jdbcTemplate.queryForObject(
+                        "SELECT id FROM schedule_day WHERE plan_room_id = ? AND day_index = 1",
+                        Long.class,
+                        roomId);
+        return post(
+                "/api/rooms/" + roomId + "/schedule-days/" + dayId + "/items",
+                "{\"placeId\":" + placeId + ",\"dayVersion\":0}",
+                cookie);
+    }
+
+    private HttpResponse<String> deleteScheduleItem(long roomId, long itemId, String cookie)
+            throws java.lang.Exception {
+        Long dayVersion =
+                jdbcTemplate.queryForObject(
+                        "SELECT d.version FROM schedule_item i JOIN schedule_day d"
+                                + " ON d.id = i.schedule_day_id WHERE i.id = ?",
+                        Long.class,
+                        itemId);
+        HttpRequest request =
+                HttpRequest.newBuilder(
+                                URI.create(
+                                        "http://localhost:"
+                                                + port
+                                                + "/api/rooms/"
+                                                + roomId
+                                                + "/schedule-items/"
+                                                + itemId
+                                                + "?dayVersion="
+                                                + dayVersion))
+                        .header("Cookie", cookie)
+                        .DELETE()
+                        .build();
+        return client.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private long itemIdFrom(String body) {
+        Matcher matcher = Pattern.compile("\"itemId\":(\\d+)").matcher(body);
         assertThat(matcher.find()).isTrue();
         return Long.parseLong(matcher.group(1));
     }

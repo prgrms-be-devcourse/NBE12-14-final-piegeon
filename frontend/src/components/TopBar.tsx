@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { BrandMark } from "@/components/BrandMark";
 import { ThemeToggle } from "@/components/ui";
 import { api } from "@/lib/api";
 
@@ -12,6 +13,7 @@ export function TopBar({ loggedIn }: { loggedIn: boolean }) {
     <header className="top">
       <div className="top-in">
         <Link href={loggedIn ? "/rooms" : "/"} className="brand" aria-label="착착">
+          <BrandMark />
           착착
         </Link>
         <ThemeToggle />

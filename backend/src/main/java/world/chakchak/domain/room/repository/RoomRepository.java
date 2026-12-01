@@ -36,10 +36,21 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
     @Query("select r from Room r where r.id = :id")
     Optional<Room> findByIdForUpdate(@Param("id") Long id);
 
+    /**
+     * 새벽 정리 스케줄러가 지울 방. 둘 중 하나다.
+     *
+     * <ul>
+     *   <li>아무도 설문을 내지 않아 만료된 방(EXPIRED)이고, 의견 마감에서 7일이 지났다. 상태를 꼭 본다. 방을 나가면 그 사람의 설문 응답도 지워져서,
+     *       응답한 사람이 모두 나간 PLANNING·REVIEWING·FINALIZED 방도 응답이 0건이 된다. 상태를 안 보면 남은 멤버가 쓰고 있는 방까지
+     *       지운다.
+     *   <li>여행이 끝나고 14일이 지난 방. 상태와 상관없이 지운다.
+     * </ul>
+     */
     @Query(
             """
             select room.id from Room room
-            where (room.opinionDeadlineAt is not null
+            where (room.status = world.chakchak.domain.room.entity.RoomStatus.EXPIRED
+                   and room.opinionDeadlineAt is not null
                    and room.opinionDeadlineAt <= :opinionCutoff
                    and not exists (
                        select response.id from SurveyResponse response
@@ -54,7 +65,7 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
     /**
      * 의견 마감이 지났는데 설문이 아직 마감되지 않은 방 (13-1).
      *
-     * <p>출발일이 내일보다 뒤인 방만 찾는다. 출발 전날 00:00(D-1)이 된 방은 최종 집계가 처리한다.
+     * <p>출발일이 오늘보다 뒤인 방만 찾는다. 출발일 00:00(D-DAY)이 된 방은 최종 집계가 처리한다.
      */
     @Query(
             """
@@ -62,18 +73,17 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
             where r.status = :status
               and r.surveyClosedAt is null
               and r.opinionDeadlineAt <= :now
-              and r.startDate > :tomorrow
+              and r.startDate > :today
             """)
     List<Long> findRoomIdsPastOpinionDeadline(
             @Param("status") RoomStatus status,
             @Param("now") LocalDateTime now,
-            @Param("tomorrow") LocalDate tomorrow);
+            @Param("today") LocalDate today);
 
-    /** 출발 전날 00:00(D-1)이 됐는데 아직 조율이나 최종 투표가 끝나지 않은 방 (D-1 최종 집계). */
-    @Query("select r.id from Room r where r.status in :statuses and r.startDate <= :tomorrow")
+    /** 출발일 00:00(D-DAY)이 됐는데 아직 조율이나 최종 투표가 끝나지 않은 방 (D-DAY 최종 집계). */
+    @Query("select r.id from Room r where r.status in :statuses and r.startDate <= :today")
     List<Long> findRoomIdsAtFinalTally(
-            @Param("statuses") Collection<RoomStatus> statuses,
-            @Param("tomorrow") LocalDate tomorrow);
+            @Param("statuses") Collection<RoomStatus> statuses, @Param("today") LocalDate today);
 
     @Query(
             """
@@ -83,6 +93,7 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
                 room.destination,
                 room.startDate,
                 room.endDate,
+                room.roomType,
                 room.status,
                 count(activeMember.id),
                 count(surveyResponse.id),
@@ -102,6 +113,7 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
                 room.destination,
                 room.startDate,
                 room.endDate,
+                room.roomType,
                 room.status,
                 room.opinionDeadlineAt
             order by room.startDate asc, room.id asc

@@ -8,6 +8,7 @@ import jakarta.persistence.Table;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Objects;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -35,6 +36,10 @@ public class Room extends BaseEntity {
     private String inviteCode;
 
     @Enumerated(EnumType.STRING)
+    @Column(name = "room_type", nullable = false, length = 20)
+    private RoomType roomType;
+
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private RoomStatus status;
 
@@ -53,17 +58,25 @@ public class Room extends BaseEntity {
             LocalDate startDate,
             LocalDate endDate,
             String inviteCode,
+            RoomType roomType,
             RoomStatus status,
-            Clock clock) {
+            LocalDateTime opinionDeadlineAt) {
         this.name = name;
         this.destination = destination;
         this.startDate = startDate;
         this.endDate = endDate;
         this.inviteCode = inviteCode;
+        this.roomType = roomType;
         this.status = status;
-        this.opinionDeadlineAt = LocalDateTime.now(clock).plusDays(3);
+        this.opinionDeadlineAt = opinionDeadlineAt;
     }
 
+    /**
+     * 조율 방을 원하는 상태로 만든다. 의견 기한은 생성 시각 + 3일이다.
+     *
+     * <p>방 만들기 API는 {@link #create(String, String, LocalDate, LocalDate, String, RoomType, Clock)}를
+     * 쓴다. 이 메서드는 상태를 직접 정해야 하는 테스트가 쓴다.
+     */
     public static Room create(
             String name,
             String destination,
@@ -72,7 +85,56 @@ public class Room extends BaseEntity {
             String inviteCode,
             RoomStatus status,
             Clock clock) {
-        return new Room(name, destination, startDate, endDate, inviteCode, status, clock);
+        return new Room(
+                name,
+                destination,
+                startDate,
+                endDate,
+                inviteCode,
+                RoomType.COORDINATED,
+                status,
+                LocalDateTime.now(clock).plusDays(3));
+    }
+
+    /**
+     * 방 종류에 맞는 처음 상태와 의견 기한으로 방을 만든다. (ADR 0002)
+     *
+     * <p>조율 방은 설문부터 시작해서 SURVEYING이고 의견 기한은 생성 시각 + 3일이다. 조율 방이 아닌 방은 설문이 없어 바로 PLANNING이고 의견 기한이
+     * 없다(null). 의견 기한이 없으면 설문 마감 대상과 "설문 응답 없는 방" 정리 대상에서 빠진다.
+     */
+    public static Room create(
+            String name,
+            String destination,
+            LocalDate startDate,
+            LocalDate endDate,
+            String inviteCode,
+            RoomType roomType,
+            Clock clock) {
+        // null이면 아래 분기에서 조율 방이 아닌 방으로 잘못 만들어진다. 요청 DTO가 기본값을 채우지만 팩토리도 스스로 막는다
+        Objects.requireNonNull(roomType, "roomType");
+        if (roomType == RoomType.COORDINATED) {
+            return create(
+                    name, destination, startDate, endDate, inviteCode, RoomStatus.SURVEYING, clock);
+        }
+        return new Room(
+                name,
+                destination,
+                startDate,
+                endDate,
+                inviteCode,
+                roomType,
+                RoomStatus.PLANNING,
+                null);
+    }
+
+    /** 설문·안건 투표·장소 전원 동의·최종 확정 투표를 거치는 조율 방인지. 방 종류에 따른 규칙은 모두 이것으로 갈린다. */
+    public boolean isCoordinated() {
+        return roomType == RoomType.COORDINATED;
+    }
+
+    /** 합류한 멤버에게 설문을 요구하는지. 조율 방이면서 최종 확정 전일 때만 요구한다. (합류 응답, 초대 미리보기) */
+    public boolean isSurveyRequiredOnJoin() {
+        return isCoordinated() && status != RoomStatus.FINALIZED;
     }
 
     /** 설문 항목(예산·숙소·이동 강도)이 모두 결정돼 계획 단계로 넘어간다. (5-2) */
@@ -94,7 +156,8 @@ public class Room extends BaseEntity {
         if (status != RoomStatus.SURVEYING || surveyClosedAt != null) {
             return false;
         }
-        boolean deadlinePassed = !now.isBefore(opinionDeadlineAt);
+        // 의견 기한은 조율 방에만 있다. 기한이 없는 방이 이 상태로 들어와도 NPE 대신 "마감 아님"으로 본다
+        boolean deadlinePassed = opinionDeadlineAt != null && !now.isBefore(opinionDeadlineAt);
         if (deadlinePassed && responseCount == 0) {
             this.status = RoomStatus.EXPIRED;
             return false;
@@ -129,7 +192,7 @@ public class Room extends BaseEntity {
         this.status = RoomStatus.PLANNING;
     }
 
-    /** D-1 최종 집계까지 설문 조율을 끝내지 못해 방이 만료된다. 이후 읽기 전용이다. (13-3) */
+    /** D-DAY 최종 집계까지 설문 조율을 끝내지 못해 방이 만료된다. 이후 읽기 전용이다. (13-3) */
     public void expire() {
         requireStatus(RoomStatus.SURVEYING);
         this.status = RoomStatus.EXPIRED;

@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { TopBar } from "@/components/TopBar";
-import { Cover, Loading, Notice } from "@/components/ui";
+import { ROOM_TYPE_LABEL, isCoordinated } from "@/components/room";
+import { Loading, Notice, PlaneIcon } from "@/components/ui";
 import { api } from "@/lib/api";
-import { dDay, dateLabel, tripLength } from "@/lib/format";
+import { dDay, dotDate, tripLength } from "@/lib/format";
 import { useApi, useMe } from "@/lib/hooks";
 import type { RoomStatus, RoomSummaryResponse } from "@/lib/types";
 
@@ -15,31 +16,60 @@ const STATUS_TEXT: Record<RoomStatus, string> = {
   PLANNING: "가고 싶은 곳과 일정을 짜는 중",
   REVIEWING: "최종 확정 투표 중",
   FINALIZED: "확정됐어요",
-  EXPIRED: "아무도 설문을 안 내서 닫혔어요",
+  // 목록에는 닫힌 까닭이 없다. 아무도 설문을 안 냈을 때와 출발일까지 못 정했을 때 모두 맞는 말로 쓴다
+  EXPIRED: "정하지 못하고 닫혔어요",
 };
+
+// 자유 방은 설문·투표 없이 PLANNING에 머문다
+const FREE_PLANNING_TEXT = "장소와 일정을 짜는 중";
 
 function RoomCard({ room }: { room: RoomSummaryResponse }) {
   const past = room.status === "FINALIZED" || room.status === "EXPIRED";
   const href =
     room.status === "FINALIZED" ? `/rooms/${room.roomId}/plan` : `/rooms/${room.roomId}`;
+  const coordinated = isCoordinated(room);
   const todo =
-    room.status === "SURVEYING" && !room.mySurveySubmitted ? "내 설문이 남았어요" : STATUS_TEXT[room.status];
+    room.status === "SURVEYING" && !room.mySurveySubmitted
+      ? "내 설문이 남았어요"
+      : !coordinated && room.status === "PLANNING"
+        ? FREE_PLANNING_TEXT
+        : STATUS_TEXT[room.status];
+  // 혼자 쓰는 방은 사람 수 대신 혼자라고 적는다
+  const who = room.memberCount === 1 ? "혼자" : `${room.memberCount}명`;
+  // 비행기 표 모양 카드. 절취선 위는 여행지, 아래는 출발·일정·함께 칸
   return (
-    <Link href={href} className="card" style={{ textDecoration: "none", color: "var(--ink)", padding: 0, overflow: "hidden", gap: 0 }}>
-      <span style={{ position: "relative", display: "block" }}>
-        <Cover destination={room.destination} style={{ height: 140, fontSize: 48, opacity: past ? 0.6 : 1 }} />
-        <span className="tag" style={{ position: "absolute", top: 12, left: 12, background: "var(--surface)", color: "var(--ink)" }}>
-          {dDay(room.startDate, room.endDate)}
+    <Link
+      href={href}
+      className={past ? "ticket past" : "ticket"}
+      style={{ "--cut": "112px" } as CSSProperties}
+      aria-label={`${room.name}, ${room.destination}, ${dDay(room.startDate, room.endDate)}, ${ROOM_TYPE_LABEL[room.type ?? "COORDINATED"]}`}
+    >
+      <span className="ticket-stub">
+        <span className="tk-top">
+          <span className="dd">{dDay(room.startDate, room.endDate)}</span>
+          <PlaneIcon size={28} />
         </span>
+        <span className="dest">{room.destination}</span>
       </span>
-      <span className="stack" style={{ padding: "16px 18px 18px", gap: 6 }}>
-        <b style={{ fontSize: 18 }}>{room.name}</b>
-        <span className="small muted">
-          {room.destination}, {dateLabel(room.startDate)}부터 {tripLength(room.startDate, room.endDate)}
-        </span>
-        <span className="row small" style={{ justifyContent: "space-between" }}>
-          <span className="muted">{room.memberCount}명</span>
-          <span style={{ color: past ? "var(--ink-2)" : "var(--accent)" }}>{todo}</span>
+      <span className="ticket-cut" aria-hidden="true" />
+      <span className="ticket-body">
+        <span className="nm">{room.name}</span>
+        <dl className="ticket-fields">
+          <div>
+            <dt>출발</dt>
+            <dd>{dotDate(room.startDate)}</dd>
+          </div>
+          <div>
+            <dt>일정</dt>
+            <dd>{tripLength(room.startDate, room.endDate)}</dd>
+          </div>
+          <div>
+            <dt>함께</dt>
+            <dd>{who}</dd>
+          </div>
+        </dl>
+        <span className="ticket-state" style={past ? { color: "var(--ink-2)" } : undefined}>
+          {todo}
         </span>
       </span>
     </Link>
@@ -101,10 +131,10 @@ export default function RoomsPage() {
               <Link
                 href="/rooms/new"
                 className="card"
-                style={{ textDecoration: "none", color: "var(--ink)", alignItems: "center", justifyContent: "center", minHeight: 240, boxShadow: "inset 0 0 0 1.5px var(--line)", background: "transparent" }}
+                style={{ textDecoration: "none", color: "var(--ink)", alignItems: "center", justifyContent: "center", minHeight: 240, boxShadow: "none", border: "1.5px dashed var(--line)", background: "transparent" }}
               >
                 <span style={{ fontSize: 32, color: "var(--accent)" }}>+</span>
-                <b>새 여행방 만들기</b>
+                <span style={{ fontWeight: 600 }}>새 여행방 만들기</span>
                 <span className="small muted">날짜와 여행지만 정하면 돼요</span>
               </Link>
             </div>

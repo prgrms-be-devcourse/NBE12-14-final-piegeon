@@ -44,6 +44,7 @@ import world.chakchak.domain.changelog.repository.ChangeLogRepository;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomMember;
 import world.chakchak.domain.room.entity.RoomStatus;
+import world.chakchak.domain.room.entity.RoomType;
 import world.chakchak.domain.room.repository.RoomMemberRepository;
 import world.chakchak.domain.room.repository.RoomRepository;
 import world.chakchak.domain.user.entity.User;
@@ -103,6 +104,7 @@ class RoomInviteApiIntegrationTest {
                         .isEqualTo(room.getStartDate().toString());
                 assertThat(anonymousData.path("endDate").stringValue())
                         .isEqualTo(room.getEndDate().toString());
+                assertThat(anonymousData.path("type").stringValue()).isEqualTo("COORDINATED");
                 assertThat(anonymousData.path("status").stringValue()).isEqualTo("PLANNING");
                 assertThat(anonymousData.path("memberCount").intValue()).isEqualTo(1);
                 assertThat(anonymousData.path("joinable").booleanValue()).isFalse();
@@ -167,6 +169,24 @@ class RoomInviteApiIntegrationTest {
                                         .path("surveyRequired")
                                         .booleanValue())
                         .isTrue();
+            }
+
+            @Test
+            @DisplayName("자유 방의 초대 미리보기는 방 종류를 주고 설문을 요구하지 않는다")
+            void returnsFreeRoomPreviewWithoutSurvey() throws java.lang.Exception {
+                Room room = saveRoom("자유 여행", RoomType.FREE);
+                LoginSession visitor = login("새 방문자");
+
+                JsonNode data =
+                        objectMapper
+                                .readTree(getPreview(room.getInviteCode(), visitor.cookie()).body())
+                                .path("data");
+
+                assertThat(data.path("type").stringValue()).isEqualTo("FREE");
+                assertThat(data.path("status").stringValue()).isEqualTo("PLANNING");
+                assertThat(data.path("joinable").booleanValue()).isTrue();
+                assertThat(data.path("notJoinableReason").isNull()).isTrue();
+                assertThat(data.path("surveyRequired").booleanValue()).isFalse();
             }
         }
 
@@ -278,6 +298,24 @@ class RoomInviteApiIntegrationTest {
                     assertThat(roomRepository.findById(room.getId()).orElseThrow().getStatus())
                             .isEqualTo(status);
                 }
+            }
+
+            @Test
+            @DisplayName("자유 방에 합류하면 설문을 요구하지 않고 방은 계획 단계 그대로다")
+            void joinsFreeRoomWithoutSurvey() throws java.lang.Exception {
+                Room room = saveRoom("자유 합류 여행", RoomType.FREE);
+                LoginSession session = login("자유 멤버");
+
+                HttpResponse<String> response = postJoin(room.getInviteCode(), session.cookie());
+
+                assertThat(response.statusCode()).isEqualTo(200);
+                JsonNode data = objectMapper.readTree(response.body()).path("data");
+                assertThat(data.path("surveyRequired").booleanValue()).isFalse();
+                Room joined = roomRepository.findById(room.getId()).orElseThrow();
+                assertThat(joined.getStatus()).isEqualTo(RoomStatus.PLANNING);
+                assertThat(joined.getOpinionDeadlineAt()).isNull();
+                assertThat(roomMemberRepository.countByRoom_IdAndLeftAtIsNull(room.getId()))
+                        .isEqualTo(1);
             }
 
             @Test
@@ -505,6 +543,13 @@ class RoomInviteApiIntegrationTest {
         return roomRepository.saveAndFlush(
                 Room.create(
                         name, "부산", startDate, startDate.plusDays(2), inviteCode, status, clock));
+    }
+
+    private Room saveRoom(String name, RoomType type) {
+        String inviteCode = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        LocalDate startDate = LocalDate.now(clock).plusDays(10);
+        return roomRepository.saveAndFlush(
+                Room.create(name, "부산", startDate, startDate.plusDays(2), inviteCode, type, clock));
     }
 
     private String uniqueEmail() {

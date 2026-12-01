@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import world.chakchak.IntegrationTest;
@@ -36,6 +37,7 @@ class ChangeLogRepositoryTest {
     @Autowired private UserRepository userRepository;
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private Clock clock;
+    @Autowired private JdbcTemplate jdbcTemplate;
 
     @Nested
     class Create {
@@ -159,6 +161,155 @@ class ChangeLogRepositoryTest {
                     .extracting(ChangeLog::getId)
                     .containsExactly(otherMemberLog.getId(), systemLog.getId());
         }
+
+        @Test
+        @DisplayName("장소 등록 요약은 경계 이후의 본인 외 멤버와 시스템 기록만 조회한다")
+        void findsPlaceRegistrationsAfterSeenExcludingActor() {
+            Room room = saveRoom();
+            RoomMember current = saveMember(room);
+            RoomMember other = saveMember(room);
+            LocalDateTime since = LocalDateTime.of(2026, 1, 1, 12, 0);
+            ChangeLog before = savePlaceLog(room, other, "경계 이전");
+            ChangeLog boundary = savePlaceLog(room, other, "경계 시각");
+            ChangeLog own = savePlaceLog(room, current, "내 장소");
+            ChangeLog otherPlace = savePlaceLog(room, other, "다른 멤버 장소");
+            ChangeLog systemPlace = savePlaceLog(room, null, "시스템 장소");
+            ChangeLog otherKind =
+                    save(
+                            room,
+                            other,
+                            EntityType.AGENDA,
+                            1L,
+                            EventKind.AGENDA_OPENED,
+                            ActionStatus.CREATE,
+                            "안건");
+            setCreatedAt(before, since.minusSeconds(1));
+            setCreatedAt(boundary, since);
+            setCreatedAt(own, since.plusSeconds(1));
+            setCreatedAt(otherPlace, since.plusSeconds(2));
+            setCreatedAt(systemPlace, since.plusSeconds(3));
+            setCreatedAt(otherKind, since.plusSeconds(4));
+
+            assertThat(
+                            changeLogRepository.findPlaceRegistrationsAfterSeenExcludingActor(
+                                    room.getId(),
+                                    current.getId(),
+                                    since,
+                                    EventKind.PLACE_REGISTERED))
+                    .extracting(ChangeLog::getId)
+                    .containsExactly(otherPlace.getId(), systemPlace.getId());
+        }
+
+        @Test
+        @DisplayName("요약 문구는 본인과 장소 등록을 제외하고 일정은 날짜별 집계한다")
+        void findsSummaryLinesWithDailyScheduleAggregation() {
+            Room room = saveRoom();
+            RoomMember current = saveMember(room);
+            RoomMember other = saveMember(room);
+            LocalDateTime since = LocalDateTime.of(2026, 1, 1, 12, 0);
+            ChangeLog before =
+                    save(
+                            room,
+                            other,
+                            EntityType.AGENDA,
+                            1L,
+                            EventKind.AGENDA_OPENED,
+                            ActionStatus.CREATE,
+                            "경계 이전");
+            ChangeLog boundary =
+                    save(
+                            room,
+                            other,
+                            EntityType.AGENDA,
+                            1L,
+                            EventKind.AGENDA_OPENED,
+                            ActionStatus.CREATE,
+                            "경계 시각");
+            ChangeLog own =
+                    save(
+                            room,
+                            current,
+                            EntityType.AGENDA,
+                            1L,
+                            EventKind.AGENDA_OPENED,
+                            ActionStatus.CREATE,
+                            "내 변경");
+            ChangeLog agenda =
+                    save(
+                            room,
+                            other,
+                            EntityType.AGENDA,
+                            1L,
+                            EventKind.AGENDA_OPENED,
+                            ActionStatus.CREATE,
+                            "다른 멤버 변경");
+            ChangeLog scheduleMorning =
+                    save(
+                            room,
+                            other,
+                            EntityType.AGENDA,
+                            1L,
+                            EventKind.SCHEDULE_CHANGED,
+                            ActionStatus.UPDATE,
+                            "일정 오전");
+            ChangeLog scheduleAfternoon =
+                    save(
+                            room,
+                            null,
+                            EntityType.AGENDA,
+                            2L,
+                            EventKind.SCHEDULE_CHANGED,
+                            ActionStatus.UPDATE,
+                            "일정 오후");
+            ChangeLog anotherDay =
+                    save(
+                            room,
+                            other,
+                            EntityType.AGENDA,
+                            3L,
+                            EventKind.SCHEDULE_CHANGED,
+                            ActionStatus.UPDATE,
+                            "다른 날짜 일정");
+            ChangeLog place = savePlaceLog(room, other, "장소");
+            setCreatedAt(before, since.minusSeconds(1));
+            setCreatedAt(boundary, since);
+            setCreatedAt(own, since.plusSeconds(1));
+            setCreatedAt(agenda, since.plusSeconds(2));
+            setCreatedAt(scheduleMorning, LocalDateTime.of(2026, 1, 2, 9, 0));
+            setCreatedAt(scheduleAfternoon, LocalDateTime.of(2026, 1, 2, 15, 0));
+            setCreatedAt(anotherDay, LocalDateTime.of(2026, 1, 3, 9, 0));
+            setCreatedAt(place, since.plusSeconds(3));
+
+            var lines =
+                    changeLogRepository.findSummaryLinesAfterSeenExcludingActor(
+                            room.getId(), current.getId(), since);
+
+            assertThat(lines).hasSize(3);
+            assertThat(lines)
+                    .filteredOn(line -> "AGENDA_OPENED".equals(line.getGroupKind()))
+                    .extracting(ChangeLogRepository.SummaryLineProjection::getLine)
+                    .containsExactly("다른 멤버 변경");
+            assertThat(lines)
+                    .filteredOn(line -> "SCHEDULE_CHANGED".equals(line.getGroupKind()))
+                    .extracting(ChangeLogRepository.SummaryLineProjection::getLine)
+                    .containsExactly("2026-01-02 일정 2건 변경", "2026-01-03 일정 1건 변경");
+        }
+    }
+
+    private ChangeLog savePlaceLog(Room room, RoomMember actor, String summary) {
+        return save(
+                room,
+                actor,
+                EntityType.PLACE_CANDIDATE,
+                1L,
+                EventKind.PLACE_REGISTERED,
+                ActionStatus.CREATE,
+                summary);
+    }
+
+    private void setCreatedAt(ChangeLog changeLog, LocalDateTime createdAt) {
+        jdbcTemplate.update(
+                "update change_log set created_at = ? where id = ?", createdAt, changeLog.getId());
     }
 
     private ChangeLog recordActivity(Room room, EventKind eventKind) {

@@ -16,6 +16,9 @@ public interface ScheduleItemRepository extends JpaRepository<ScheduleItem, Long
     @EntityGraph(attributePaths = "placeCandidate")
     List<ScheduleItem> findAllByScheduleDay_IdOrderBySortOrderAsc(Long scheduleDayId);
 
+    // 이 장소를 가리키는 블록이 하나라도 있는지. 장소를 지우기 전에 본다 (P-07, 조율 방이 아닌 방)
+    boolean existsByPlaceCandidate_Id(Long placeCandidateId);
+
     // 이 방의 블록 하나. 다른 방의 블록이면 비어 있다 (블록 이동). 날도 같이 가져온다
     @EntityGraph(attributePaths = {"scheduleDay", "placeCandidate"})
     Optional<ScheduleItem> findByIdAndScheduleDay_Room_Id(Long id, Long roomId);

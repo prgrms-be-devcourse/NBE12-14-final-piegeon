@@ -18,6 +18,11 @@ export interface UserResponse {
 
 // ---------- 방 ----------
 export type RoomStatus = "SURVEYING" | "PLANNING" | "REVIEWING" | "FINALIZED" | "EXPIRED";
+/**
+ * 방 종류. 조율 방은 설문·안건 투표·전원 동의를 거친다. 자유 방은 그 절차 없이 PLANNING에 머물고,
+ * 설문·안건 대신 메모 보드를 쓴다. 혼자 가는 여행도 자유 방으로 만든다(ADR 0002)
+ */
+export type RoomType = "COORDINATED" | "FREE";
 export type NotJoinableReason = "LOGIN_REQUIRED" | "ALREADY_MEMBER" | "REJOIN_NOT_ALLOWED";
 
 export interface CreateRoomRequest {
@@ -25,6 +30,8 @@ export interface CreateRoomRequest {
   destination: string;
   startDate: string;
   endDate: string;
+  /** 보내지 않으면 조율 방 */
+  type?: RoomType;
 }
 
 export interface InvitePreviewResponse {
@@ -33,6 +40,7 @@ export interface InvitePreviewResponse {
   destination: string;
   startDate: string;
   endDate: string;
+  type: RoomType;
   status: RoomStatus;
   memberCount: number;
   joinable: boolean;
@@ -52,6 +60,7 @@ export interface RoomSummaryResponse {
   destination: string;
   startDate: string;
   endDate: string;
+  type: RoomType;
   status: RoomStatus;
   memberCount: number;
   opinionDeadlineAt: string | null;
@@ -76,11 +85,14 @@ export interface RoomDetailResponse {
   startDate: string;
   endDate: string;
   inviteCode: string;
+  type: RoomType;
   status: RoomStatus;
   readOnly: boolean;
   opinionDeadlineAt: string | null;
   surveyClosedAt: string | null;
   finalizedAt: string | null;
+  /** 요청한 사람의 방 멤버 ID. 이름은 겹칠 수 있어서 나를 찾을 때는 이 값을 쓴다 */
+  myMemberId: number;
   members: RoomMemberItem[];
 }
 
@@ -132,7 +144,8 @@ export interface SurveyMeResponse {
 }
 
 // ---------- 안건(같이 정하기) ----------
-export type AgendaSubject = "BUDGET" | "STAY" | "PACE" | "FINAL_PLAN";
+// CUSTOM은 멤버가 직접 연 자유 안건이다. 주제 이름이 title이고, 같은 방에서 title이 겹치지 않는다
+export type AgendaSubject = "BUDGET" | "STAY" | "PACE" | "FINAL_PLAN" | "CUSTOM";
 export type AgendaStatus = "VOTING" | "RESOLVED" | "EXPIRED";
 
 export interface MemberRef {
@@ -158,6 +171,11 @@ export interface AgendaListItem {
   eligible: boolean;
   myOptionId: number | null;
   resolvedOption: OptionRef | null;
+}
+
+export interface CreateAgendaRequest {
+  title: string;
+  options: string[];
 }
 
 export interface AgendaListResponse {
@@ -224,6 +242,8 @@ export interface PlaceCandidateItem {
   name: string;
   address: string;
   placeType: string | null;
+  /** 장소 종류. 서버가 placeType을 5종으로 묶어 준다. 표에 없는 종류면 null */
+  category?: { value: PlaceCategory; label: string } | null;
   stage: PlaceStage;
   agreeCount: number;
   agreedBy: MemberRef[];
@@ -305,13 +325,58 @@ export interface AddItemResponse {
 
 export type ScheduleWarning = "TIME_ORDER_MISMATCH";
 
+/** 두 날을 맞바꾼 결과. 바뀐 두 날이 일차 순서로 온다 */
+export interface SwapDayResponse {
+  days: DaySnapshot[];
+}
+
 export interface DayChangeResponse {
+  /** 바뀐 날. 블록을 옮겼으면 블록이 지금 놓인 날 */
   day: DaySnapshot;
+  /** 블록을 다른 날로 옮겼을 때만 온다. 블록이 떠난 날 */
+  fromDay?: DaySnapshot;
   warnings?: ScheduleWarning[];
 }
 
+// ---------- 메모 보드 (자유 방) ----------
+/** 메모 카테고리를 만든 멤버, 메모를 쓴 멤버. 방을 나간 멤버도 이름이 그대로 온다 */
+export interface MemoMember {
+  memberId: number;
+  name: string;
+}
+
+export interface MemoResponse {
+  memoId: number;
+  categoryId: number;
+  content: string;
+  writtenBy: MemoMember;
+  createdAt: string;
+  modifiedAt: string;
+}
+
+/** 메모 카테고리 하나와 그 안의 메모. 메모는 목록 순서가 화면 순서다 */
+export interface MemoCategoryResponse {
+  categoryId: number;
+  name: string;
+  createdBy: MemoMember;
+  createdAt: string;
+  modifiedAt: string;
+  memos: MemoResponse[];
+}
+
+export interface MemoBoardResponse {
+  categories: MemoCategoryResponse[];
+}
+
 // ---------- 변경 이력 ----------
-export type EntityType = "MEMBER" | "PLAN_ROOM" | "AGENDA" | "PLACE_CANDIDATE" | "SCHEDULE_ITEM";
+export type EntityType =
+  | "MEMBER"
+  | "PLAN_ROOM"
+  | "AGENDA"
+  | "PLACE_CANDIDATE"
+  | "SCHEDULE_ITEM"
+  | "MEMO_CATEGORY"
+  | "MEMO";
 export type ActionStatus = "CREATE" | "UPDATE" | "DELETE" | "CONFIRM";
 
 export interface ChangeLogItemResponse {
