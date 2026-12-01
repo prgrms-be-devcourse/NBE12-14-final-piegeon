@@ -36,3 +36,7 @@ bin/
 .env
 CLAUDE.local.md
 build-log.txt
+
+# 부하 테스트 결과 (loadtest/README.md)
+loadtest/results/
+loadtest/k6/*.csv
