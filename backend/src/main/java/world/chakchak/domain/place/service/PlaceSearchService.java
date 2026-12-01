@@ -67,6 +67,8 @@ public class PlaceSearchService {
                                         place.name(),
                                         place.address(),
                                         place.placeType(),
+                                        place.placeTypeLabel(),
+                                        place.googleMapsUrl(),
                                         registered.contains(place.googlePlaceId())))
                         .toList();
         return new PlaceSearchResponse(places, result.nextPageToken());

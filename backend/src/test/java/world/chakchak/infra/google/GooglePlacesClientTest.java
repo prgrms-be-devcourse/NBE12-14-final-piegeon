@@ -67,7 +67,7 @@ class GooglePlacesClientTest {
     }
 
     @Test
-    @DisplayName("Google 응답의 장소는 GooglePlace로 바뀌고 다음 페이지 토큰도 함께 돌려준다")
+    @DisplayName("Google 응답의 장소는 한글 분류명과 지도 링크를 담아 GooglePlace로 바뀌고 다음 페이지 토큰도 함께 돌려준다")
     void searchConvertsGooglePlaces() {
         String googleResponse =
                 """
@@ -77,7 +77,9 @@ class GooglePlacesClientTest {
                       "id": "place-1",
                       "displayName": {"text": "광장시장", "languageCode": "ko"},
                       "formattedAddress": "서울특별시 종로구 창경궁로 88",
-                      "primaryType": "market"
+                      "primaryType": "market",
+                      "primaryTypeDisplayName": {"text": "시장", "languageCode": "ko"},
+                      "googleMapsUri": "https://maps.google.com/?cid=1"
                     },
                     {
                       "id": "place-2",
@@ -97,7 +99,12 @@ class GooglePlacesClientTest {
         assertThat(result.places())
                 .containsExactly(
                         new GooglePlace(
-                                "place-1", "광장시장", "서울특별시 종로구 창경궁로 88", "market", null, null),
+                                "place-1",
+                                "광장시장",
+                                "서울특별시 종로구 창경궁로 88",
+                                "market",
+                                "시장",
+                                "https://maps.google.com/?cid=1"),
                         new GooglePlace(
                                 "place-2", "남대문시장", "서울특별시 중구 남대문시장4길 21", "market", null, null));
         assertThat(result.nextPageToken()).isEqualTo("next-token");
@@ -189,7 +196,7 @@ class GooglePlacesClientTest {
                 .andExpect(
                         header(
                                 GooglePlacesClient.FIELD_MASK_HEADER,
-                                "id,displayName,formattedAddress,primaryType,googleMapsUri,photos"))
+                                "id,displayName,formattedAddress,primaryType,primaryTypeDisplayName,googleMapsUri"))
                 .andRespond(withSuccess("{\"id\": \"place-1\"}", MediaType.APPLICATION_JSON));
 
         client.findById("place-1");
@@ -198,7 +205,7 @@ class GooglePlacesClientTest {
     }
 
     @Test
-    @DisplayName("Google 상세 조회 응답의 장소는 지도 링크와 첫 번째 사진 이름까지 담아 GooglePlace로 바뀐다")
+    @DisplayName("Google 상세 조회 응답의 장소는 한글 분류명과 지도 링크까지 담아 GooglePlace로 바뀐다")
     void findByIdConvertsPlace() {
         String googleResponse =
                 """
@@ -207,11 +214,8 @@ class GooglePlacesClientTest {
                   "displayName": {"text": "광장시장", "languageCode": "ko"},
                   "formattedAddress": "서울특별시 종로구 창경궁로 88",
                   "primaryType": "market",
-                  "googleMapsUri": "https://maps.google.com/?cid=1",
-                  "photos": [
-                    {"name": "places/place-1/photos/p1", "widthPx": 4032, "heightPx": 3024},
-                    {"name": "places/place-1/photos/p2", "widthPx": 800, "heightPx": 600}
-                  ]
+                  "primaryTypeDisplayName": {"text": "시장", "languageCode": "ko"},
+                  "googleMapsUri": "https://maps.google.com/?cid=1"
                 }
                 """;
         server.expect(requestTo(DETAILS_URL))
@@ -226,28 +230,8 @@ class GooglePlacesClientTest {
                                 "광장시장",
                                 "서울특별시 종로구 창경궁로 88",
                                 "market",
-                                "https://maps.google.com/?cid=1",
-                                "places/place-1/photos/p1"));
-    }
-
-    @Test
-    @DisplayName("Google 상세 조회 응답에 사진이 없으면 사진 이름은 null이다")
-    void findByIdReturnsNullPhotoNameWhenNoPhotos() {
-        String googleResponse =
-                """
-                {
-                  "id": "place-1",
-                  "displayName": {"text": "광장시장", "languageCode": "ko"},
-                  "googleMapsUri": "https://maps.google.com/?cid=1"
-                }
-                """;
-        server.expect(requestTo(DETAILS_URL))
-                .andRespond(withSuccess(googleResponse, MediaType.APPLICATION_JSON));
-
-        GooglePlace place = client.findById("place-1").orElseThrow();
-
-        assertThat(place.photoName()).isNull();
-        assertThat(place.googleMapsUrl()).isEqualTo("https://maps.google.com/?cid=1");
+                                "시장",
+                                "https://maps.google.com/?cid=1"));
     }
 
     @Test
@@ -304,74 +288,6 @@ class GooglePlacesClientTest {
         server.expect(requestTo(DETAILS_URL)).andRespond(withServerError());
 
         assertThatThrownBy(() -> client.findById("place-1"))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(PlaceErrorCode.PLACES_API_ERROR);
-    }
-
-    private static final String PHOTO_URL =
-            BASE_URL + "/v1/places/place-1/photos/p1/media?maxWidthPx=800&skipHttpRedirect=true";
-
-    @Test
-    @DisplayName("사진 조회는 사진 이름의 '/'를 그대로 경로에 담고, 너비와 리다이렉트 생략, API 키를 함께 보낸다")
-    void findPhotoUriSendsRequest() {
-        server.expect(requestTo(PHOTO_URL))
-                .andExpect(method(HttpMethod.GET))
-                .andExpect(header(GooglePlacesClient.API_KEY_HEADER, "test-key"))
-                .andRespond(
-                        withSuccess(
-                                "{\"photoUri\": \"https://lh3.googleusercontent.com/a\"}",
-                                MediaType.APPLICATION_JSON));
-
-        client.findPhotoUri("places/place-1/photos/p1");
-
-        server.verify();
-    }
-
-    @Test
-    @DisplayName("사진 조회는 Google 응답의 photoUri를 돌려준다")
-    void findPhotoUriReturnsUri() {
-        server.expect(requestTo(PHOTO_URL))
-                .andRespond(
-                        withSuccess(
-                                "{\"name\": \"places/place-1/photos/p1/media\","
-                                        + " \"photoUri\": \"https://lh3.googleusercontent.com/a\"}",
-                                MediaType.APPLICATION_JSON));
-
-        assertThat(client.findPhotoUri("places/place-1/photos/p1"))
-                .contains("https://lh3.googleusercontent.com/a");
-    }
-
-    @Test
-    @DisplayName("Google이 사진을 못 찾아 404나 400을 주면 사진 조회는 빈 값을 돌려준다")
-    void findPhotoUriReturnsEmptyWhenNotFound() {
-        server.expect(requestTo(PHOTO_URL)).andRespond(withResourceNotFound());
-        server.expect(requestTo(PHOTO_URL)).andRespond(withBadRequest());
-
-        assertThat(client.findPhotoUri("places/place-1/photos/p1")).isEmpty();
-        assertThat(client.findPhotoUri("places/place-1/photos/p1")).isEmpty();
-    }
-
-    @Test
-    @DisplayName("사진 조회 응답에 photoUri가 없으면 빈 값을 돌려준다")
-    void findPhotoUriReturnsEmptyWhenNoUri() {
-        server.expect(requestTo(PHOTO_URL))
-                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
-
-        assertThat(client.findPhotoUri("places/place-1/photos/p1")).isEmpty();
-    }
-
-    @Test
-    @DisplayName("사진 조회 중 Google이 403이나 서버 오류를 주면 PLACES_API_ERROR를 던진다")
-    void findPhotoUriThrowsPlacesApiError() {
-        server.expect(requestTo(PHOTO_URL)).andRespond(withStatus(HttpStatus.FORBIDDEN));
-        server.expect(requestTo(PHOTO_URL)).andRespond(withServerError());
-
-        assertThatThrownBy(() -> client.findPhotoUri("places/place-1/photos/p1"))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(PlaceErrorCode.PLACES_API_ERROR);
-        assertThatThrownBy(() -> client.findPhotoUri("places/place-1/photos/p1"))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(PlaceErrorCode.PLACES_API_ERROR);

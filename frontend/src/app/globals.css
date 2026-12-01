@@ -544,6 +544,37 @@ textarea.memo-input { min-height: 4.5em; max-height: 16em; }
 .cmt .bub .h { display: flex; gap: 8px; align-items: baseline; font-size: 13px; color: var(--ink-2); }
 .cmt .bub .h b { color: var(--ink); font-size: 14px; }
 
+/* 장소 찾기 결과 한 줄. 이름·종류·주소는 왼쪽, 지도 링크와 올리기는 오른쪽 */
+.place-search-item { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); min-width: 0; }
+.place-search-info { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.place-search-info > .small { overflow-wrap: anywhere; }
+.place-search-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.place-search-name b { overflow-wrap: anywhere; }
+.place-search-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.place-type-tag {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px;
+  font-size: 12px; color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line); white-space: nowrap;
+}
+.place-map-link { gap: 4px; padding: 0 8px; }
+.place-map-link svg { flex: none; }
+
+/* 장소 자세히 보기의 Google 지도 바로가기. 사진 대신 지도에서 사진·리뷰를 보게 한다 */
+.place-map-card {
+  display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; border-radius: 14px;
+  background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink);
+  font-size: 14px; text-decoration: none;
+}
+.place-map-card svg { flex: none; color: var(--ink-2); }
+.place-map-card:hover { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.place-map-card:hover svg { color: var(--accent); }
+.place-map-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+@media (max-width: 640px) {
+  .place-search-item { flex-wrap: wrap; gap: 8px; }
+  .place-search-info { flex-basis: 100%; }
+  .place-search-actions { width: 100%; justify-content: flex-end; }
+}
+
 /* 일정. 색·모서리·글꼴은 디자인 v4의 토큰을 쓰고, 하루 카드는 왼쪽 날짜 패널 대신 세로 시간 흐름으로 그린다 */
 /* 맨 위 최종 확정 카드. 일정 블록이 주인공이 되게 바닥에 가라앉힌다 */
 .card.finalbar { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; padding: 14px 20px; border-radius: 16px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
