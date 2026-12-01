@@ -182,7 +182,8 @@ function describe(it: ChangeLogItemResponse): Line {
     const m = /^(.+): (.+)$/.exec(s);
     if (m) {
       const [, name, what] = m;
-      if (what === "후보로 올라왔어요")
+      // 조율 방은 "후보로 올라왔어요", 올리는 순간 확정되는 자유 방은 "가고 싶은 곳에 추가됐어요"로 온다
+      if (what === "후보로 올라왔어요" || what === "가고 싶은 곳에 추가됐어요")
         return line(
           "place-add",
           <>
