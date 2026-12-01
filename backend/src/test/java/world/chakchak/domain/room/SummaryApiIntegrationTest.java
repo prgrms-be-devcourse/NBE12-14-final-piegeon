@@ -67,6 +67,34 @@ class SummaryApiIntegrationTest {
         class Success {
 
             @Test
+            @DisplayName("요약 응답에서 현재 요청자의 변경은 제외한다")
+            void excludesChangesMadeByCurrentRequester() throws Exception {
+                String email = uniqueEmail();
+                String cookie = login(email);
+                User currentUser = userRepository.findByEmail(email).orElseThrow();
+                Room room = saveRoom();
+                RoomMember current = join(room, currentUser);
+                RoomMember other = join(room, saveUser());
+                LocalDateTime since = LocalDateTime.now(clock).minusHours(1);
+                jdbcTemplate.update(
+                        "update plan_room_member set last_seen_at = ? where id = ?",
+                        since,
+                        current.getId());
+
+                saveChange(room, current, EventKind.AGENDA_OPENED, "내 변경");
+                saveChange(room, other, EventKind.AGENDA_OPENED, "다른 멤버의 변경");
+
+                HttpResponse<String> response =
+                        get("/api/rooms/" + room.getId() + "/summary", cookie);
+
+                assertThat(response.statusCode()).isEqualTo(200);
+                JsonNode data = objectMapper.readTree(response.body()).path("data");
+                assertThat(data.path("totalChanges").asLong()).isEqualTo(1);
+                assertThat(textLines(data.path("groups").get(0).path("lines")))
+                        .containsExactly("다른 멤버의 변경");
+            }
+
+            @Test
             @DisplayName("종류 순서와 문구를 ID 순으로 제한하고 장소 기록 수와 일정 날짜 건수를 유지한다")
             void preservesSummaryOrderingCountsAndLines() throws Exception {
                 String email = uniqueEmail();
