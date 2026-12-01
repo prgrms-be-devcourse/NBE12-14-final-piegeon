@@ -357,19 +357,26 @@ public class AgendaItem extends BaseEntity {
     }
 
     /**
-     * 미결(EXPIRED)로 끝난 설문 안건이나 자유 안건의 다음 회차를 만든다. (V-04)
+     * 미결(EXPIRED)로 끝났거나 아직 투표 중(VOTING)인 설문 안건·자유 안건의 다음 회차를 만든다. (V-04)
+     *
+     * <p>투표 중이면 기한을 기다리지 않고 이 회차를 미결로 닫은 뒤 만든다. 이 회차의 표는 다음 회차로 넘기지 않는다. 결정된 안건은 다시 열 수 없다.
      *
      * <p>마감은 지금 + 7일이고 D-DAY보다 늦으면 D-DAY로 줄인다. D-DAY가 지났으면 열 수 없다. 이 안건이 가장 최근 회차인지는 DB를 봐야 하므로
      * service에서 확인한다.
      */
     // 출발일은 room에서 직접 꺼내므로 startDate 인자를 없앴다. service가 다른 날짜를 넘길 여지가 사라진다.
     public AgendaItem openNextRound(long totalVoter, LocalDateTime now) {
-        if (!subject.isReopenable() || status != AgendaStatus.EXPIRED) {
+        if (!subject.isReopenable() || status == AgendaStatus.RESOLVED) {
             throw new BusinessException(AgendaErrorCode.AGENDA_NOT_REOPENABLE);
         }
         // 다음 회차도 create로 만들어 D-DAY 이후 생성 금지와 D-DAY 상한을 같은 규칙으로 적용한다.
-        // 제목은 직전 회차를 그대로 물려받는다
-        return create(room, subject, round + 1, title, totalVoter, now, now.plusDays(VOTING_DAYS));
+        // 제목은 직전 회차를 그대로 물려받는다. 새 회차를 먼저 만들어, 출발일이 지나 열 수 없으면 이 회차도 닫지 않는다
+        AgendaItem next =
+                create(room, subject, round + 1, title, totalVoter, now, now.plusDays(VOTING_DAYS));
+        if (status == AgendaStatus.VOTING) {
+            expire();
+        }
+        return next;
     }
 
     private void requireVoting() {

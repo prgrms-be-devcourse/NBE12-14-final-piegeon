@@ -113,12 +113,26 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
   }
 
   async function openNextRound() {
-    const ok = await confirm({
-      title: `${item.round + 1}회차 투표를 열까요?`,
-      body: `모두 처음부터 다시 골라요. ${dateTimeLabel(nextRoundDeadline(room.startDate))}까지 정해야 해요`,
-      notes: ["이번 회차의 표는 다음 회차로 넘어가지 않아요"],
-      confirmLabel: "다음 회차 열기",
-    });
+    const body = `모두 처음부터 다시 골라요. ${dateTimeLabel(nextRoundDeadline(room.startDate))}까지 정해야 해요`;
+    // 투표 중이면 기한 전에 지금 회차를 닫는다. 다른 멤버가 넣은 표도 함께 끝나므로 그 사실을 먼저 보여 준다
+    const ok = await confirm(
+      item.status === "VOTING"
+        ? {
+            title: `지금 ${item.round}회차를 닫고 ${item.round + 1}회차를 열까요?`,
+            body,
+            notes: [
+              `지금까지 넣은 표(${item.votedCount}/${item.totalVoter}명)는 다음 회차로 넘어가지 않아요`,
+              ...(item.votedCount < item.totalVoter ? ["아직 투표하지 않은 멤버가 있어요"] : []),
+            ],
+            confirmLabel: "닫고 다음 회차 열기",
+          }
+        : {
+            title: `${item.round + 1}회차 투표를 열까요?`,
+            body,
+            notes: ["이번 회차의 표는 다음 회차로 넘어가지 않아요"],
+            confirmLabel: "다음 회차 열기",
+          },
+    );
     if (!ok) return;
     // 응답은 새 회차 안건이라 이 카드에 넣지 않는다. 목록을 다시 불러와 새 카드가 생긴다
     void run(async () => {
@@ -295,6 +309,24 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
             선지 추가
           </button>
         </form>
+      )}
+
+      {/* 의견이 이미 갈렸을 때 기한까지 기다리지 않도록 투표 중에도 다음 회차로 넘길 수 있다 */}
+      {item.status === "VOTING" && !isFinal && roomAllowsReopen && (
+        <div className="row">
+          <button
+            type="button"
+            className="btn btn-line btn-sm"
+            disabled={busy}
+            aria-describedby={`round-skip-${item.agendaId}`}
+            onClick={() => void openNextRound()}
+          >
+            다음 회차로 넘기기
+          </button>
+          <span id={`round-skip-${item.agendaId}`} className="small muted">
+            의견이 갈렸다면 마감을 기다리지 않고 다시 골라요
+          </span>
+        </div>
       )}
 
       {item.status === "EXPIRED" && !isFinal && (roomAllowsReopen || reopened) && (

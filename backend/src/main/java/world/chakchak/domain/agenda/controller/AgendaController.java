@@ -150,7 +150,9 @@ public class AgendaController {
     /** V-04 다음 회차 열기 */
     @Operation(
             summary = "다음 회차 투표 열기",
-            description = "해당 안건의 다음 회차 투표를 연다. " + "새로운 회차가 생성되면 안건 상세 정보를 반환한다.")
+            description =
+                    "해당 안건의 다음 회차 투표를 연다. 투표 중이면 지금 회차를 미결로 닫고 연다. "
+                            + "새로운 회차가 생성되면 안건 상세 정보를 반환한다.")
     @PostMapping("/{agendaId}/next-round")
     public ResponseEntity<ApiResponse<AgendaDetailResponse>> openNextRound(
             @PathVariable Long roomId,

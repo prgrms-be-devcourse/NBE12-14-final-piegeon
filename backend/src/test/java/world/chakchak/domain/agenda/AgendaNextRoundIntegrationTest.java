@@ -25,8 +25,10 @@ import world.chakchak.domain.agenda.entity.AgendaItem;
 import world.chakchak.domain.agenda.entity.AgendaOption;
 import world.chakchak.domain.agenda.entity.AgendaStatus;
 import world.chakchak.domain.agenda.entity.AgendaSubject;
+import world.chakchak.domain.agenda.entity.Vote;
 import world.chakchak.domain.agenda.repository.AgendaItemRepository;
 import world.chakchak.domain.agenda.repository.AgendaOptionRepository;
+import world.chakchak.domain.agenda.repository.VoteRepository;
 import world.chakchak.domain.agenda.service.AgendaService;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomMember;
@@ -58,6 +60,7 @@ class AgendaNextRoundIntegrationTest {
     @Autowired private UserRepository userRepository;
     @Autowired private AgendaItemRepository agendaItemRepository;
     @Autowired private AgendaOptionRepository agendaOptionRepository;
+    @Autowired private VoteRepository voteRepository;
     @Autowired private AgendaService agendaService;
     @Autowired private SurveyResponseRepository surveyResponseRepository;
     @Autowired private JdbcTemplate jdbcTemplate;
@@ -232,6 +235,54 @@ class AgendaNextRoundIntegrationTest {
                 HttpResponse<String> response = openNextRound(room, budget);
                 assertThat(response.statusCode()).isEqualTo(201);
                 assertThat(response.body()).contains("\"round\":2");
+            }
+
+            @Test
+            @DisplayName(
+                    "기한 전 투표 중인 예산 안건의 다음 회차를 열면 1회차는 표를 남긴 채 미결로 닫히고 2회차가 열리며 닫은 기록과 열린 기록이 차례로 남는다")
+            void closesVotingRoundEarly() throws Exception {
+                Room room = surveyingRoom();
+                LocalDateTime now = LocalDateTime.now(clock);
+                AgendaItem budget =
+                        agendaItemRepository.save(
+                                AgendaItem.create(
+                                        room,
+                                        AgendaSubject.BUDGET,
+                                        1,
+                                        "예산을 정해주세요",
+                                        2,
+                                        now,
+                                        now.plusDays(3)));
+                AgendaOption low =
+                        agendaOptionRepository.save(AgendaOption.budget(budget, 600_000L, 0, null));
+                agendaOptionRepository.save(AgendaOption.budget(budget, 1_000_000L, 1, null));
+                // 민수만 투표하고 지은은 아직 투표하지 않았다
+                voteRepository.save(Vote.create(budget, low, minsuMember, now));
+
+                HttpResponse<String> response = openNextRound(room, budget);
+
+                assertThat(response.statusCode()).isEqualTo(201);
+                assertThat(response.body()).contains("\"round\":2");
+                assertThat(agendaItemRepository.findById(budget.getId()).orElseThrow().getStatus())
+                        .isEqualTo(AgendaStatus.EXPIRED);
+                assertThat(voteRepository.countByAgendaItemId(budget.getId())).isEqualTo(1);
+                AgendaItem next =
+                        agendaItemRepository
+                                .findTopByRoomIdAndSubjectOrderByRoundDesc(
+                                        room.getId(), AgendaSubject.BUDGET)
+                                .orElseThrow();
+                assertThat(next.getRound()).isEqualTo(2);
+                assertThat(next.getStatus()).isEqualTo(AgendaStatus.VOTING);
+                assertThat(voteRepository.countByAgendaItemId(next.getId())).isZero();
+                assertThat(
+                                jdbcTemplate.queryForList(
+                                        "select summary from change_log where plan_room_id = ?"
+                                                + " order by id",
+                                        String.class,
+                                        room.getId()))
+                        .satisfiesExactly(
+                                closed -> assertThat(closed).endsWith("1회차: 정하지 못하고 마감됐어요"),
+                                opened -> assertThat(opened).endsWith("2회차 투표가 열렸어요"));
             }
         }
 
