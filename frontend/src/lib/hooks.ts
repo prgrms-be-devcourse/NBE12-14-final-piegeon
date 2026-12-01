@@ -58,6 +58,7 @@ export function requestRefresh(topics?: string[]) {
 export const topics = {
   room: "room",
   agendas: "agendas",
+  memo: "memo",
   schedule: "schedule",
   places: "places",
   logs: "logs",
@@ -67,7 +68,7 @@ export const topics = {
 };
 
 /** 방 화면 공통 데이터 전부. 카드(안건 상세, 코멘트)는 빠진다 */
-export const roomTopics = [topics.room, topics.agendas, topics.schedule, topics.places, topics.logs];
+export const roomTopics = [topics.room, topics.agendas, topics.memo, topics.schedule, topics.places, topics.logs];
 
 // 여러 컴포넌트가 같은 key를 부르면 요청 하나를 나눠 쓴다. 예: 방 틀(layout)과 일정 화면이 안건 목록을 같이 부른다.
 // cause는 요청을 일으킨 것이다. 화면을 처음 열 때(MOUNT)는 진행 중인 요청을 그대로 받아 쓰고,

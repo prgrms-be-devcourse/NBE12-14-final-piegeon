@@ -2,11 +2,11 @@
 
 import { useState } from "react";
 import { useConfirm } from "@/components/ConfirmDialog";
-import { useRoom } from "@/components/room";
+import { isCoordinated, useRoom } from "@/components/room";
 import { Avatar, Faces, Loading, Notice } from "@/components/ui";
 import { ApiError, api, errorMessage } from "@/lib/api";
 import { feedTime, withObject } from "@/lib/format";
-import { requestRefresh, topics, useApi } from "@/lib/hooks";
+import { topics, useApi } from "@/lib/hooks";
 import type { PlaceCandidateItem, PlaceDetailResponse, PlaceSearchItem, PlaceStage } from "@/lib/types";
 
 const COLUMNS: { stage: PlaceStage; title: string; desc: string }[] = [
@@ -17,6 +17,11 @@ const COLUMNS: { stage: PlaceStage; title: string; desc: string }[] = [
 ];
 
 export default function PlacesPage() {
+  const { room } = useRoom();
+  return isCoordinated(room) ? <CoordinatedPlaces /> : <FreePlaces />;
+}
+
+function CoordinatedPlaces() {
   const { roomId, room } = useRoom();
   const board = useApi(`board:${roomId}`, () => api.placeBoard(roomId), { live: true, topic: topics.places });
   const [selected, setSelected] = useState<number | null>(null);
@@ -102,6 +107,207 @@ export default function PlacesPage() {
   );
 }
 
+// 표시 종류별 묶음. 순서대로 보여 주고, 아무도 없는 묶음은 줄을 그리지 않는다
+const REACTION_GROUPS: { key: "WANT" | "NOPE" | "NONE"; label: string }[] = [
+  { key: "WANT", label: "가고 싶어요" },
+  { key: "NOPE", label: "별로예요" },
+  { key: "NONE", label: "아직" },
+];
+
+/**
+ * 멤버들의 표시를 한눈에 보여 준다. 맨 위에 종류별 사람 수, 그 아래에 종류마다 누가 눌렀는지 이름을 모은다.
+ * 예전에는 "(0 / 2명 가고 싶어요)" 한 줄과 사람별 줄만 있어서 별로예요 수와 아직 안 누른 사람이 잘 보이지 않았다
+ */
+function ReactionSummary({ detail, myMemberId }: { detail: PlaceDetailResponse; myMemberId?: number }) {
+  const groups = REACTION_GROUPS.map((g) => ({
+    ...g,
+    members: detail.reactions.filter((r) => (r.reaction?.value ?? "NONE") === g.key),
+  }));
+  // 모두 원하면 아래 확정 상자가, 확정된 곳은 위 배지가 이미 알려 준다. 그 전까지만 몇 명 남았는지 적는다
+  const left = detail.activeMemberCount - detail.agreeCount;
+  const hint = detail.stage !== "CONFIRMED" && left > 0 ? `모두 가고 싶어하면 확정할 수 있어요. ${left}명 남았어요` : null;
+  return (
+    <section className="stack react-box" aria-label="모두의 표시" style={{ gap: 12 }}>
+      <h3 className="h3">모두의 표시</h3>
+      <dl className="react-sum">
+        {groups.map((g) => (
+          // 0명인 칸은 흐리게, 가고 싶어요는 분홍, 나머지는 검정으로 숫자를 칠한다
+          <div key={g.key} className={`react-n ${g.members.length === 0 ? "zero" : g.key.toLowerCase()}`}>
+            <dt>{g.label}</dt>
+            <dd>{g.members.length}명</dd>
+          </div>
+        ))}
+      </dl>
+      {hint && <p className="small react-hint">{hint}</p>}
+      <div className="react-groups">
+        {groups
+          .filter((g) => g.members.length > 0)
+          .map((g) => (
+            <div key={g.key} className="react-group">
+              <span className="small muted react-label">{g.label}</span>
+              <ul>
+                {g.members.map((m) => (
+                  <li key={m.memberId}>
+                    <Avatar name={m.name} />
+                    {m.name}
+                    {m.memberId === myMemberId && <span className="muted"> (나)</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * 자유 방의 장소. 동의 절차가 없어서 올리면 바로 확정이고, 칸반과 가고 싶어요·확정 버튼이 없다.
+ * 일정에 넣은 곳은 서버가 지우지 않으므로(PLACE_IN_SCHEDULE) 몇 일차에 들어 있는지 같이 보여 준다
+ */
+function FreePlaces() {
+  const { roomId, room, myMember } = useRoom();
+  const board = useApi(`board:${roomId}`, () => api.placeBoard(roomId), { live: true, topic: topics.places });
+  const schedule = useApi(`schedule:${roomId}`, () => api.schedule(roomId), { live: true, topic: topics.schedule });
+  const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const { confirm, dialog } = useConfirm();
+  const editable = room.status === "PLANNING";
+  const places = board.data?.candidates ?? [];
+
+  // 장소마다 들어 있는 일차. 한 장소를 여러 날에 넣을 수 있다
+  const daysOf = new Map<number, number[]>();
+  for (const d of schedule.data?.days ?? []) {
+    for (const it of d.items) {
+      const list = daysOf.get(it.placeId) ?? [];
+      if (!list.includes(d.dayIndex)) list.push(d.dayIndex);
+      daysOf.set(it.placeId, list);
+    }
+  }
+
+  async function remove(item: PlaceCandidateItem) {
+    const inDays = daysOf.get(item.placeId);
+    if (inDays) {
+      setError(`${withObject(item.name)} 지우려면 일정 ${inDays.join(", ")}일차에서 먼저 빼 주세요.`);
+      return;
+    }
+    const others = item.suggestedBy.memberId !== myMember?.memberId;
+    const ok = await confirm({
+      title: `${withObject(item.name)} 지울까요?`,
+      body: "남긴 댓글도 함께 지워져요. 다시 올리면 일정에 넣을 수 있어요.",
+      notes: others ? [`${item.suggestedBy.name}님이 올린 곳이에요.`] : undefined,
+      confirmLabel: "지우기",
+    });
+    if (!ok) return;
+    setBusyId(item.placeId);
+    setError(null);
+    try {
+      await api.deletePlace(roomId, item.placeId);
+      void board.reload();
+    } catch (e) {
+      // 확인창을 띄운 사이 다른 멤버가 일정에 넣었을 수 있다
+      if (e instanceof ApiError && e.code === "PLACE_IN_SCHEDULE") {
+        setError(`${withObject(item.name)} 누군가 방금 일정에 넣었어요. 일정에서 먼저 빼야 지울 수 있어요.`);
+        void schedule.reload();
+      } else {
+        setError(errorMessage(e));
+      }
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <>
+      <div className="head">
+        <div>
+          <h1>가고 싶은 곳</h1>
+          <p>Google 지도에서 찾아 올리면 바로 일정에 넣을 수 있어요. 일정에 넣지 않은 곳은 언제든 지울 수 있어요</p>
+        </div>
+        {board.data && (
+          <span className="small muted">
+            <b style={{ color: "var(--ink)" }}>{places.length}</b> / {board.data.limit}곳
+          </span>
+        )}
+      </div>
+
+      {editable && board.data && (
+        <PlaceSearch
+          full={places.length >= board.data.limit}
+          fullHint="꽉 찼어요. 안 갈 곳을 지우면 더 올릴 수 있어요"
+          onRegistered={() => void board.reload()}
+        />
+      )}
+
+      {board.loading && <Loading />}
+      {board.error && <Notice kind="err">{board.error.message}</Notice>}
+      {error && (
+        <div className="notice err" role="alert" style={{ display: "flex", gap: 12, alignItems: "center", justifyContent: "space-between" }}>
+          <span>{error}</span>
+          <button type="button" className="notice-close" onClick={() => setError(null)}>
+            닫기
+          </button>
+        </div>
+      )}
+
+      {board.data && places.length > 0 && (
+        <ul className="placegrid" aria-label="올린 곳">
+          {places.map((c) => {
+            const inDays = daysOf.get(c.placeId);
+            return (
+              <li key={c.placeId} className="card placeitem">
+                <span className="stack" style={{ gap: 2 }}>
+                  <b className="nm">{c.name}</b>
+                  <span className="small muted">
+                    {c.category ? `${c.category.label}, ` : ""}
+                    {c.address}
+                  </span>
+                </span>
+                <span className="row small" style={{ justifyContent: "space-between", marginTop: "auto" }}>
+                  <span className="muted">
+                    {c.suggestedBy.name}님이 올렸어요
+                    {inDays && (
+                      <>
+                        {" · "}
+                        <span style={{ color: "var(--accent)" }}>{inDays.join(", ")}일차</span>
+                      </>
+                    )}
+                  </span>
+                  {editable && (
+                    // 일정에 들어 있는 곳은 서버가 지우지 않는다(PLACE_IN_SCHEDULE). 누르기 전에 알 수 있게 버튼을 흐리게 막고 밑에 이유를 적는다
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm place-del"
+                      disabled={busyId === c.placeId || Boolean(inDays)}
+                      onClick={() => void remove(c)}
+                      aria-label={`${c.name} 지우기`}
+                    >
+                      지우기
+                    </button>
+                  )}
+                </span>
+                {/* 안내가 없는 카드도 같은 높이의 빈 줄을 두어, 한 줄에 놓인 카드끼리 '올렸어요' 줄 높이가 맞게 한다 */}
+                {editable && (
+                  <span className="small muted place-del-hint" aria-hidden={inDays ? undefined : true} style={inDays ? undefined : { visibility: "hidden" }}>
+                    일정에서 빼면 지울 수 있어요
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {board.data && places.length === 0 && (
+        <div className="card empty">
+          <b>아직 올린 곳이 없어요</b>
+          <span>위에서 장소를 찾아 올리면 바로 일정에 넣을 수 있어요</span>
+        </div>
+      )}
+      {dialog}
+    </>
+  );
+}
+
 function PlaceCard({ item, active, onOpen }: { item: PlaceCandidateItem; active: boolean; onOpen: () => void }) {
   return (
     <button type="button" className="pcard" aria-current={active} onClick={onOpen} aria-label={`${item.name} 자세히 보기`}>
@@ -122,7 +328,16 @@ function PlaceCard({ item, active, onOpen }: { item: PlaceCandidateItem; active:
   );
 }
 
-function PlaceSearch({ full, onRegistered }: { full: boolean; onRegistered: (placeId: number) => void }) {
+function PlaceSearch({
+  full,
+  fullHint = "후보가 꽉 찼어요. 한 명만 원하는 곳을 정리하면 더 올릴 수 있어요",
+  onRegistered,
+}: {
+  full: boolean;
+  /** 꽉 찼을 때의 안내. 조율 방이 아니면 정리할 곳이 다르다 */
+  fullHint?: string;
+  onRegistered: (placeId: number) => void;
+}) {
   const { roomId } = useRoom();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PlaceSearchItem[] | null>(null);
@@ -151,7 +366,6 @@ function PlaceSearch({ full, onRegistered }: { full: boolean; onRegistered: (pla
       const created = await api.registerPlace(roomId, p.googlePlaceId);
       setResults(null);
       setQuery("");
-      requestRefresh();
       onRegistered(created.placeId);
     } catch (err) {
       if (err instanceof ApiError && err.code === "PLACE_ALREADY_REGISTERED") {
@@ -175,7 +389,7 @@ function PlaceSearch({ full, onRegistered }: { full: boolean; onRegistered: (pla
           찾기
         </button>
       </form>
-      {full && <p className="small muted">후보가 꽉 찼어요. 한 명만 원하는 곳을 정리하면 더 올릴 수 있어요</p>}
+      {full && <p className="small muted">{fullHint}</p>}
       {error && <Notice kind="err">{error}</Notice>}
       {results && (
         <ul className="stack" style={{ listStyle: "none", margin: 0, padding: 0, gap: 6 }}>
@@ -234,7 +448,6 @@ function PlacePanel({
     try {
       const result = await action();
       after?.(result);
-      requestRefresh();
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -309,23 +522,7 @@ function PlacePanel({
           </section>
         )}
 
-        {d && (
-          <section className="stack" aria-label="친구들 표시" style={{ gap: 8 }}>
-            <h3 className="h3">
-              친구들은 ({d.agreeCount} / {d.activeMemberCount}명 가고 싶어요)
-            </h3>
-            {d.reactions.map((r) => (
-              <div key={r.memberId} className="row" style={{ flexWrap: "nowrap" }}>
-                <Avatar name={r.name} />
-                <span className="grow">
-                  {r.name}
-                  {r.memberId === myMember?.memberId && " (나)"}
-                </span>
-                <span className={r.reaction?.value === "WANT" ? "tag" : "tag n"}>{r.reaction?.label ?? "아직"}</span>
-              </div>
-            ))}
-          </section>
-        )}
+        {d && <ReactionSummary detail={d} myMemberId={myMember?.memberId} />}
 
         {room.status === "PLANNING" && item.stage === "FULL" && (
           <div className="notice ok stack" style={{ gap: 8 }}>

@@ -50,8 +50,8 @@
 - 같은 방의 영속 기록 트랜잭션은 방 행 잠금으로 직렬화한다. 로그 ID는 해당 방의 SSE 재연결 커서로 사용한다.
 - `change_log`는 추가 전용 테이블이다. 방 FK는 필수이며 방 삭제 시 기록을 함께 삭제한다. 행위자인 `plan_room_member_id`는 시스템 행위를 위해 NULL을 허용한다. 대상 엔티티는 여러 도메인에 걸치므로 `entity_type`과 `entity_id`로 표현하고 대상 FK는 두지 않는다.
 - 각 행에는 `entity_type`, `entity_id`, `event_kind`, `action_status`, `summary`, 방·행위자 참조와 기존 Auditing 시각을 둔다. 요약 문구는 기록 당시의 문구로 저장하며 NULL을 허용하지 않고 길이를 임의로 제한하지 않는다.
-- `entity_type`은 `MEMBER`, `PLAN_ROOM`, `AGENDA`, `PLACE_CANDIDATE`, `SCHEDULE_ITEM`을 사용한다. `action_status`는 `CREATE`, `UPDATE`, `DELETE`, `CONFIRM`을 사용한다. Enum은 이름을 문자열로 저장한다.
-- `event_kind`는 비접속 요약 분류와 일치시킨다: `MEMBER_JOINED`, `MEMBER_LEFT`, `SURVEY_CLOSED`, `COORDINATION_COMPLETED`, `AGENDA_OPENED`, `AGENDA_RESOLVED`, `AGENDA_EXPIRED`, `PLACE_REGISTERED`, `PLACE_DELETED`, `PLACE_STAGE_CHANGED`, `PLACE_CONFIRMED`, `SCHEDULE_CHANGED`, `PLAN_FINALIZED`.
+- `entity_type`은 `MEMBER`, `PLAN_ROOM`, `AGENDA`, `PLACE_CANDIDATE`, `SCHEDULE_ITEM`을 사용한다. 메모 보드(ADR 0002)는 `MEMO_CATEGORY`, `MEMO`를 사용한다. `action_status`는 `CREATE`, `UPDATE`, `DELETE`, `CONFIRM`을 사용한다. Enum은 이름을 문자열로 저장한다.
+- `event_kind`는 비접속 요약 분류와 일치시킨다: `MEMBER_JOINED`, `MEMBER_LEFT`, `SURVEY_CLOSED`, `COORDINATION_COMPLETED`, `AGENDA_OPENED`, `AGENDA_RESOLVED`, `AGENDA_EXPIRED`, `PLACE_REGISTERED`, `PLACE_DELETED`, `PLACE_STAGE_CHANGED`, `PLACE_CONFIRMED`, `SCHEDULE_CHANGED`, `PLAN_FINALIZED`. 메모 보드의 추가·수정·삭제는 `MEMO_BOARD_CHANGED`로 기록한다.
 - 사용자가 이름을 변경할 수 없는 현재 기획에서는 요약 문구가 당시 이름을 포함해도 행위자 표시는 현재 사용자 이름을 사용한다. 이름 변경 기능이 추가될 때 과거 요약 문구의 이름 표시 방식을 다시 설계한다.
 - 기록 대상은 첨부 명세의 업무 변경 표를 따른다. 멤버 합류·나감, 설문 마감, 조율 완료, 안건 열림·결정·만료, 장소 등록·삭제·단계 변경·확정, 일정 변경, 최종 확정을 기록한다. 개별 표·동의와 코멘트는 기록하지 않고, 장소는 단계가 바뀔 때만 기록한다.
 - `change_log.id` 인덱스는 `(plan_room_id, id)`로 두어 방 범위의 커서 조회를 지원한다. 비접속 요약은 방과 생성 시각 인덱스를 이용한다.

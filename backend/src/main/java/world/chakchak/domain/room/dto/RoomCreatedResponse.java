@@ -6,6 +6,7 @@ import java.util.List;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomMember;
 import world.chakchak.domain.room.entity.RoomStatus;
+import world.chakchak.domain.room.entity.RoomType;
 
 public record RoomCreatedResponse(
         Long roomId,
@@ -14,6 +15,7 @@ public record RoomCreatedResponse(
         LocalDate startDate,
         LocalDate endDate,
         String inviteCode,
+        RoomType type,
         RoomStatus status,
         LocalDateTime opinionDeadlineAt,
         LocalDateTime surveyClosedAt,
@@ -29,6 +31,7 @@ public record RoomCreatedResponse(
                 room.getStartDate(),
                 room.getEndDate(),
                 room.getInviteCode(),
+                room.getRoomType(),
                 room.getStatus(),
                 room.getOpinionDeadlineAt(),
                 room.getSurveyClosedAt(),

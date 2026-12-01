@@ -15,6 +15,7 @@ import world.chakchak.IntegrationTest;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomMember;
 import world.chakchak.domain.room.entity.RoomStatus;
+import world.chakchak.domain.room.entity.RoomType;
 import world.chakchak.domain.room.repository.RoomMemberRepository;
 import world.chakchak.domain.room.repository.RoomRepository;
 import world.chakchak.domain.room.service.RoomCleanupScheduler;
@@ -98,6 +99,36 @@ class RoomCleanupIntegrationTest {
                                 "select count(*) from change_log where summary = 'cleanup-test'",
                                 Long.class))
                 .isZero();
+        assertMemoBoardDeleted(fixture);
+    }
+
+    @Test
+    @DisplayName("메모가 있는 자유 방도 여행이 끝나고 14일이 지나면 메모 보드와 함께 삭제된다")
+    void deletesFreeRoomWithMemoBoardAfterEndDateRetention() {
+        Fixture fixture = createRoom(LocalDate.now(SEOUL).minusDays(15), RoomType.FREE);
+        seedMemoBoard(fixture);
+
+        scheduler.deleteExpiredRooms();
+
+        assertThat(roomRepository.existsById(fixture.roomId())).isFalse();
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "select count(*) from plan_room_member where id = ?",
+                                Long.class,
+                                fixture.memberId()))
+                .isZero();
+        assertMemoBoardDeleted(fixture);
+    }
+
+    @Test
+    @DisplayName("의견 기한이 없는 자유 방은 설문 응답이 없어도 여행이 끝나기 전에는 유지된다")
+    void keepsFreeRoomWithoutSurveyBeforeTripEnds() {
+        Fixture fixture = createRoom(LocalDate.now(SEOUL).plusDays(10), RoomType.FREE);
+        seedMemoBoard(fixture);
+
+        scheduler.deleteExpiredRooms();
+
+        assertThat(roomRepository.existsById(fixture.roomId())).isTrue();
     }
 
     @Test
@@ -129,6 +160,64 @@ class RoomCleanupIntegrationTest {
         assertThat(roomRepository.existsById(responseRoom.roomId())).isTrue();
         assertThat(roomRepository.existsById(deadlineRoom.roomId())).isTrue();
         assertThat(roomRepository.existsById(endDateRoom.roomId())).isTrue();
+    }
+
+    private Fixture createRoom(LocalDate endDate, RoomType type) {
+        User user =
+                userRepository.save(User.create(UUID.randomUUID() + "@example.com", "테스트", "hash"));
+        LocalDate startDate = endDate.minusDays(1);
+        Room room =
+                roomRepository.save(
+                        Room.create(
+                                "삭제 테스트",
+                                "부산",
+                                startDate,
+                                endDate,
+                                UUID.randomUUID().toString().substring(0, 8),
+                                type,
+                                clock));
+        RoomMember member = roomMemberRepository.save(RoomMember.create(room, user, clock));
+        return new Fixture(room.getId(), member.getId());
+    }
+
+    // 메모 카테고리 하나와 그 안의 메모 둘
+    private void seedMemoBoard(Fixture fixture) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        jdbcTemplate.update(
+                "insert into memo_category (plan_room_id, name, sort_order, plan_room_member_id, created_at, modified_at) values (?, 'cleanup-test', 1000, ?, ?, ?)",
+                fixture.roomId(),
+                fixture.memberId(),
+                now,
+                now);
+        Long categoryId =
+                jdbcTemplate.queryForObject(
+                        "select id from memo_category where plan_room_id = ?",
+                        Long.class,
+                        fixture.roomId());
+        for (int sortOrder : new int[] {1000, 2000}) {
+            jdbcTemplate.update(
+                    "insert into memo_item (memo_category_id, content, sort_order, plan_room_member_id, created_at, modified_at) values (?, 'cleanup-test', ?, ?, ?, ?)",
+                    categoryId,
+                    sortOrder,
+                    fixture.memberId(),
+                    now,
+                    now);
+        }
+    }
+
+    private void assertMemoBoardDeleted(Fixture fixture) {
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "select count(*) from memo_category where plan_room_id = ?",
+                                Long.class,
+                                fixture.roomId()))
+                .isZero();
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "select count(*) from memo_item where plan_room_member_id = ?",
+                                Long.class,
+                                fixture.memberId()))
+                .isZero();
     }
 
     private Fixture createRoom(LocalDate endDate) {
@@ -187,6 +276,7 @@ class RoomCleanupIntegrationTest {
     }
 
     private void seedChildren(Fixture fixture) {
+        seedMemoBoard(fixture);
         Long roomId = fixture.roomId();
         Long memberId = fixture.memberId();
         LocalDateTime now = LocalDateTime.now(clock);

@@ -86,8 +86,7 @@ public class RoomService {
 
         RoomMember member = roomMemberService.addMember(room, userId);
         changeLogService.recordMemberJoined(room, member);
-        boolean surveyRequired = room.getStatus() != RoomStatus.FINALIZED;
-        return new JoinRoomResponse(room.getId(), member.getId(), surveyRequired);
+        return new JoinRoomResponse(room.getId(), member.getId(), room.isSurveyRequiredOnJoin());
     }
 
     private NotJoinableReason resolveNotJoinableReason(Long roomId, Long userId) {
@@ -194,7 +193,7 @@ public class RoomService {
                                 request.startDate(),
                                 request.endDate(),
                                 inviteCode,
-                                RoomStatus.SURVEYING,
+                                request.type(),
                                 clock));
         RoomMember creator = roomMemberService.addCreator(room, userId);
         scheduleDayService.createForTrip(room);

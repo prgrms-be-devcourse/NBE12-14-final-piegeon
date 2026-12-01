@@ -24,6 +24,7 @@ import world.chakchak.IntegrationTest;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomMember;
 import world.chakchak.domain.room.entity.RoomStatus;
+import world.chakchak.domain.room.entity.RoomType;
 import world.chakchak.domain.room.repository.RoomMemberRepository;
 import world.chakchak.domain.room.repository.RoomRepository;
 import world.chakchak.domain.survey.entity.ActivityCode;
@@ -241,6 +242,44 @@ class RoomReadApiIntegrationTest {
             }
 
             @Test
+            @DisplayName("방 상세와 내 방 목록은 방 종류를 함께 준다")
+            void returnsRoomTypeInDetailAndList() throws java.lang.Exception {
+                String email = uniqueEmail();
+                String cookie = login(email);
+                User user = userRepository.findByEmail(email).orElseThrow();
+                LocalDate start = LocalDate.now(clock).plusDays(10);
+                Room coordinated = saveRoom("조율 여행", start, RoomStatus.SURVEYING);
+                Room free = saveRoom("자유 여행", start, RoomType.FREE);
+                join(coordinated, user);
+                join(free, user);
+
+                JsonNode coordinatedDetail =
+                        objectMapper
+                                .readTree(get("/api/rooms/" + coordinated.getId(), cookie).body())
+                                .path("data");
+                JsonNode freeDetail =
+                        objectMapper
+                                .readTree(get("/api/rooms/" + free.getId(), cookie).body())
+                                .path("data");
+                JsonNode rooms =
+                        objectMapper
+                                .readTree(get("/api/rooms", cookie).body())
+                                .path("data")
+                                .path("rooms");
+
+                assertThat(coordinatedDetail.path("type").stringValue()).isEqualTo("COORDINATED");
+                assertThat(freeDetail.path("type").stringValue()).isEqualTo("FREE");
+                assertThat(freeDetail.path("status").stringValue()).isEqualTo("PLANNING");
+                assertThat(freeDetail.path("opinionDeadlineAt").isNull()).isTrue();
+                assertThat(rooms.size()).isEqualTo(2);
+                assertThat(rooms.get(0).path("roomId").longValue()).isEqualTo(coordinated.getId());
+                assertThat(rooms.get(0).path("type").stringValue()).isEqualTo("COORDINATED");
+                assertThat(rooms.get(1).path("roomId").longValue()).isEqualTo(free.getId());
+                assertThat(rooms.get(1).path("type").stringValue()).isEqualTo("FREE");
+                assertThat(rooms.get(1).path("opinionDeadlineAt").isNull()).isTrue();
+            }
+
+            @Test
             @DisplayName("활동 중인 방이 없으면 빈 목록을 반환한다")
             void returnsEmptyRoomsWhenUserHasNoActiveMemberships() throws java.lang.Exception {
                 String cookie = login(uniqueEmail());
@@ -366,6 +405,12 @@ class RoomReadApiIntegrationTest {
         return roomRepository.saveAndFlush(
                 Room.create(
                         name, "부산", startDate, startDate.plusDays(2), inviteCode, status, clock));
+    }
+
+    private Room saveRoom(String name, LocalDate startDate, RoomType type) {
+        String inviteCode = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        return roomRepository.saveAndFlush(
+                Room.create(name, "부산", startDate, startDate.plusDays(2), inviteCode, type, clock));
     }
 
     private User saveUser(String name) {

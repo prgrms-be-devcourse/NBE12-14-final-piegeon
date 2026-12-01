@@ -83,6 +83,27 @@ class RateLimitIntegrationTest {
             }
 
             @Test
+            @DisplayName("한 사용자가 1분에 장소를 30번 넘게 올리면 429를 받고, 다른 사용자는 그대로 올릴 수 있다")
+            void rejectsPlaceRegistrationOverLimitPerUser() throws Exception {
+                String alice = login();
+                String bob = login();
+                // 없는 방이라 404지만, 횟수는 controller 앞에서 센다
+                for (int i = 0; i < 30; i++) {
+                    assertThat(registerPlace(alice).statusCode()).isEqualTo(404);
+                }
+
+                // 분당 30번은 2초마다 하나씩 다시 차서, 30번 보내는 사이 몇 개가 더 찼을 수 있다
+                HttpResponse<String> response = registerPlace(alice);
+                for (int i = 0; i < 10 && response.statusCode() == 404; i++) {
+                    response = registerPlace(alice);
+                }
+
+                assertThat(response.statusCode()).isEqualTo(429);
+                assertThat(response.body()).contains("\"code\":\"TOO_MANY_REQUESTS\"");
+                assertThat(registerPlace(bob).statusCode()).isEqualTo(404);
+            }
+
+            @Test
             @DisplayName("같은 IP에서 1분에 초대 미리보기를 21번 하면 429를 받는다")
             void rejectsInvitePreviewOverLimit() throws Exception {
                 for (int i = 0; i < 20; i++) {
@@ -128,6 +149,13 @@ class RateLimitIntegrationTest {
                         + "\",\"endDate\":\""
                         + start.plusDays(2)
                         + "\"}",
+                cookie);
+    }
+
+    private HttpResponse<String> registerPlace(String cookie) throws Exception {
+        return post(
+                "/api/rooms/" + Long.MAX_VALUE + "/place-candidates",
+                "{\"googlePlaceId\":\"place-1\"}",
                 cookie);
     }
 
