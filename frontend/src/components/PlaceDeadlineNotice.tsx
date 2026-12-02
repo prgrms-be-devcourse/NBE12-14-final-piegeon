@@ -78,7 +78,7 @@ export function PlaceDeadlineNotice({ startDate, variant, href }: { startDate: s
         출발 시각이 지나 새로 올라오는 후보는 <b>바로 응답이 마감</b>돼요
       </>
     );
-    sub = "응답한 사람 과반수가 가고 싶어하면 확정돼요";
+    sub = "최소 2명이 응답하고, 응답한 사람 과반수가 가고 싶어하면 확정돼요";
   } else if (variant === "compact") {
     title =
       est.phase === "DEPARTURE" ? (
@@ -90,7 +90,7 @@ export function PlaceDeadlineNotice({ startDate, variant, href }: { startDate: s
           지금 올라오는 후보는 <b>{duration}</b> 안에 응답해 주세요
         </>
       );
-    sub = "기한까지 응답하지 않으면 미응답 처리되고, 그 뒤엔 응답자 과반수가 가고 싶어하면 확정돼요";
+    sub = "기한까지 응답하지 않으면 미응답 처리되고, 그 뒤엔 최소 2명이 응답하고 응답자 과반수가 가고 싶어하면 확정돼요";
   } else {
     title =
       est.phase === "DEPARTURE" ? (
@@ -123,9 +123,9 @@ export function PlaceDeadlineNotice({ startDate, variant, href }: { startDate: s
             기한까지 <b>가고 싶어요</b>·<b>별로예요</b>를 누르지 않은 멤버는 자동으로 <b>미응답</b> 처리돼요
           </li>
           <li>
-            기한이 지나면 &lsquo;모두 가고 싶어요&rsquo; 대신, <b>미응답을 뺀 응답자 과반수</b>가 가고 싶어하면 확정할 수 있어요
+            기한이 지나면 &lsquo;모두 가고 싶어요&rsquo; 대신, <b>최소 2명이 응답</b>하고 <b>미응답을 뺀 응답자 과반수</b>가 가고 싶어하면 확정할 수 있어요
           </li>
-          <li>미응답 처리된 뒤에도 확정되기 전까지는 표시를 고르거나 바꿀 수 있어요</li>
+          <li>미응답 처리된 뒤에도 확정되기 전까지는 표시를 고르거나 바꿀 수 있어요. 올린 사람 혼자서는 확정할 수 없어요(멤버가 1명인 방은 예외)</li>
         </ul>
       )}
 

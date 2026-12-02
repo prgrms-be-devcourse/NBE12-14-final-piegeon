@@ -100,7 +100,7 @@ export default function InvitePage() {
                   <li>
                     <b>가고 싶은 곳을 모아 일정을 짜요</b>
                     <br />
-                    <span className="small muted">기한 안에 모두 원하면 확정, 기한이 지나면 응답자 과반수로 확정돼요</span>
+                    <span className="small muted">기한 안에 모두 원하면, 기한이 지나면 2명 이상 응답 + 응답자 과반수로 확정돼요</span>
                   </li>
                 </ol>
               )}

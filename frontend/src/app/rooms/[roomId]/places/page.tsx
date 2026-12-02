@@ -8,6 +8,7 @@ import { Avatar, Faces, Loading, Notice } from "@/components/ui";
 import { ApiError, api, errorMessage } from "@/lib/api";
 import { dateTimeLabel, feedTime, nowKst, remaining, withObject } from "@/lib/format";
 import { topics, useApi } from "@/lib/hooks";
+import { postDeadlineConfirmation } from "@/lib/place-deadline";
 import type { PlaceCandidateItem, PlaceDetailResponse, PlaceReactionType, PlaceSearchItem, PlaceStage } from "@/lib/types";
 
 const COLUMNS: { stage: PlaceStage; title: string; desc: string }[] = [
@@ -35,7 +36,7 @@ function CoordinatedPlaces() {
       <div className="head">
         <div>
           <h1>가고 싶은 곳</h1>
-          <p>카드를 눌러 가고 싶은지 표시하고 댓글을 남겨요. 기한 전엔 모두 가고 싶어하면, 기한이 지나면 응답자 과반수가 가고 싶어할 때 확정해서 일정에 넣을 수 있어요</p>
+          <p>카드를 눌러 가고 싶은지 표시하고 댓글을 남겨요. 기한 전엔 모두 가고 싶어하면, 기한이 지나면 최소 2명이 응답하고 응답자 과반수가 가고 싶어할 때 확정해서 일정에 넣을 수 있어요</p>
         </div>
         {board.data && (
           <span className="small muted">
@@ -140,17 +141,22 @@ function ReactionSummary({ detail, myMemberId, startDate }: { detail: PlaceDetai
   let deadlineNote: string | null = null;
   if (!confirmed) {
     if (processed) {
-      const needed = nopeCount - wantCount + 1;
-      hint = detail.canConfirm
-        ? "기한이 지나 미응답 처리됐어요. 응답자 과반수가 가고 싶어해서 확정할 수 있어요"
-        : `기한이 지나 미응답 처리됐어요. 응답자 과반수가 가고 싶어하면 확정할 수 있어요. '가고 싶어요'가 ${needed}명 더 필요해요`;
+      // 서버 canConfirm을 따르고, 몇 명 더 필요한지와 이유(응답자 수 부족 / 과반수 미달)만 같은 식으로 계산한다
+      const rule = postDeadlineConfirmation(wantCount, nopeCount, detail.activeMemberCount);
+      if (detail.canConfirm) {
+        hint = "기한이 지나 미응답 처리됐어요. 응답자 과반수가 가고 싶어해서 확정할 수 있어요";
+      } else if (rule.lacksResponders) {
+        hint = `기한이 지나 미응답 처리됐어요. 최소 ${rule.minResponders}명이 응답하고 응답자 과반수가 가고 싶어해야 확정할 수 있어요. 지금 응답 ${rule.responded}명, '가고 싶어요'가 ${rule.needed}명 더 필요해요`;
+      } else {
+        hint = `기한이 지나 미응답 처리됐어요. 응답자 ${rule.responded}명 중 과반수가 가고 싶어해야 확정할 수 있어요. '가고 싶어요'가 ${rule.needed}명 더 필요해요`;
+      }
     } else {
       // 모두 원하면 아래 확정 상자가 알려 준다. 그 전까지만 몇 명 남았는지 적는다
       const left = detail.activeMemberCount - detail.agreeCount;
       if (left > 0) hint = `모두 가고 싶어하면 확정할 수 있어요. ${left}명 남았어요`;
       if (detail.votingDeadlineAt) {
         const due = endsAtDeparture ? `출발일 0시(${dateTimeLabel(detail.votingDeadlineAt)})` : dateTimeLabel(detail.votingDeadlineAt);
-        deadlineNote = `${due}까지 응답하지 않으면 미응답 처리되고, 그 뒤엔 응답자 과반수가 가고 싶어하면 확정할 수 있어요`;
+        deadlineNote = `${due}까지 응답하지 않으면 미응답 처리되고, 그 뒤엔 최소 2명이 응답하고 응답자 과반수가 가고 싶어하면 확정할 수 있어요`;
       }
     }
   }
@@ -562,15 +568,18 @@ function PlacePanel({
       const isCancel = value === "WANT";
       const wantCount = d ? d.reactions.filter((r) => r.reaction?.value === "WANT").length : item.agreeCount;
       const nopeCount = d ? d.reactions.filter((r) => r.reaction?.value === "NOPE").length : item.nopeCount;
-      const losesConfirmability = deadlineProcessedAt
-        ? wantCount - 1 <= (isCancel ? nopeCount : nopeCount + 1)
-        : true;
+      // 기한 뒤에는 바꾼 뒤의 수로 다시 판정한다. 응답자가 최소 인원보다 적어지거나(예: 가고 싶어요 2·별로예요 0에서 지우기) 과반수가 깨지면 경고한다
+      const after = d && deadlineProcessedAt ? postDeadlineConfirmation(wantCount - 1, isCancel ? nopeCount : nopeCount + 1, d.activeMemberCount) : null;
+      const losesConfirmability = deadlineProcessedAt ? (after ? !after.canConfirm : true) : true;
+      const postDeadlineBody = after?.lacksResponders
+        ? `지금은 확정할 수 있는 곳이에요. ${isCancel ? "지우면" : "바꾸면"} 응답자가 ${after.minResponders}명보다 적어져서, 다시 최소 ${after.minResponders}명이 응답하고 응답자 과반수가 가고 싶어할 때까지 확정할 수 없어요.`
+        : "지금은 응답자 과반수가 가고 싶어해서 확정할 수 있는 곳이에요. 바꾸면 과반수가 깨져서 다시 과반수가 될 때까지 확정할 수 없어요.";
       if (
         losesConfirmability &&
         !(await confirm({
           title: isCancel ? "'가고 싶어요'를 지울까요?" : "'별로예요'로 바꿀까요?",
           body: deadlineProcessedAt
-            ? "지금은 응답자 과반수가 가고 싶어해서 확정할 수 있는 곳이에요. 바꾸면 과반수가 깨져서 다시 과반수가 될 때까지 확정할 수 없어요."
+            ? postDeadlineBody
             : "지금은 모두 가고 싶어하는 곳이에요. 바꾸면 '다 같이 가고 싶어요'에서 빠지고, 다시 모두 누를 때까지 확정할 수 없어요.",
           confirmLabel: isCancel ? "지우기" : "바꾸기",
         }))

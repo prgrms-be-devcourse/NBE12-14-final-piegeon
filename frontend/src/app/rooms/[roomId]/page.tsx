@@ -40,7 +40,7 @@ function nextStep(room: RoomDetailResponse, mySubmitted: boolean, myTurn: Agenda
         return { title: `내 선택이 필요한 게 ${myTurn.length}개 있어요`, desc: "모두 같은 걸 골라야 정해져요", href: `${base}/vote`, cta: "정하러 가기" };
       return {
         title: "가고 싶은 곳을 모아 일정을 짜요",
-        desc: "기한 안에 모두 원하거나, 기한이 지나 응답자 과반수가 원하는 곳을 확정해서 일정에 넣어요",
+        desc: "기한 안에 모두 원하거나, 기한이 지나 2명 이상 응답하고 과반수가 원하는 곳을 확정해서 일정에 넣어요",
         href: `${base}/places`,
         cta: "가고 싶은 곳 보기",
       };
