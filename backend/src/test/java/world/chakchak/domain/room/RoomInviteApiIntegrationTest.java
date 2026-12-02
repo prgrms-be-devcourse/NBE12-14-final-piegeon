@@ -339,7 +339,7 @@ class RoomInviteApiIntegrationTest {
                 JsonNode body = objectMapper.readTree(rejected.body());
                 assertThat(body.path("code").stringValue()).isEqualTo("ROOM_CAPACITY_EXCEEDED");
                 assertThat(body.path("message").stringValue())
-                        .isEqualTo("방 정원(최대 10명)이 초과되어 입장할 수 없습니다.");
+                        .isEqualTo("여행방 정원(최대 10명)이 다 차서 들어갈 수 없어요.");
                 assertThat(roomMemberRepository.countByRoom_IdAndLeftAtIsNull(room.getId()))
                         .isEqualTo(10);
             }

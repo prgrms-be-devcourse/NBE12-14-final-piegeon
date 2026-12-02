@@ -8,8 +8,8 @@ import world.chakchak.global.error.ErrorCode;
 @Getter
 @RequiredArgsConstructor
 public enum SurveySubmitErrorCode implements ErrorCode {
-    INVALID_ACTIVITY_COUNT(HttpStatus.BAD_REQUEST, "선호 활동은 중복 없이 1개 이상 3개 이하로 선택해야 합니다."),
-    ALREADY_SUBMITTED(HttpStatus.CONFLICT, "이미 설문을 제출했습니다.");
+    INVALID_ACTIVITY_COUNT(HttpStatus.BAD_REQUEST, "하고 싶은 것은 서로 다르게 1개부터 3개까지 골라 주세요."),
+    ALREADY_SUBMITTED(HttpStatus.CONFLICT, "이미 설문을 냈어요.");
 
     private final HttpStatus status;
     private final String message;
