@@ -63,8 +63,12 @@ class PlaceSearchApiIntegrationTest {
                                 new PlaceSearchResult(
                                         List.of(
                                                 new GooglePlace(
-                                                        "place-1", "광장시장", "서울 종로구", "market", null,
-                                                        null)),
+                                                        "place-1",
+                                                        "광장시장",
+                                                        "서울 종로구",
+                                                        "market",
+                                                        "시장",
+                                                        "https://maps.google.com/?cid=1")),
                                         "next-token"));
 
                 HttpResponse<String> response = search(roomId, "시장", cookie);
@@ -75,6 +79,8 @@ class PlaceSearchApiIntegrationTest {
                         .contains("\"code\":\"PLACES_SEARCHED\"")
                         .contains("\"googlePlaceId\":\"place-1\"")
                         .contains("\"name\":\"광장시장\"")
+                        .contains("\"placeTypeLabel\":\"시장\"")
+                        .contains("\"googleMapsUrl\":\"https://maps.google.com/?cid=1\"")
                         .contains("\"alreadyRegistered\":false")
                         .contains("\"nextPageToken\":\"next-token\"");
             }

@@ -20,7 +20,12 @@ public interface VoteRepository extends JpaRepository<Vote, Long> {
     @EntityGraph(attributePaths = {"member", "member.user"})
     List<Vote> findAllByAgendaItemId(Long agendaId);
 
-    /** 여러 안건의 표를 한 번에 (V-01 votedCount, myOptionId) */
+    /**
+     * 여러 안건의 표를 한 번에 (V-01 votedCount, myOptionId, acceptableOptionId)
+     *
+     * <p>목록에서 지금 확정할 수 있는지(V-10) 볼 때 표를 낸 멤버가 나갔는지(left_at) 읽으므로 멤버를 함께 읽는다.
+     */
+    @EntityGraph(attributePaths = {"member"})
     List<Vote> findAllByAgendaItemIdIn(Collection<Long> agendaIds);
 
     /** 안건에 들어온 표 수 (votedCount) */

@@ -14,7 +14,6 @@ Google Places로 장소를 검색하고, 방에 후보로 올리고, 멤버들�
 | DELETE | `/api/rooms/{roomId}/place-candidates/{placeId}/reaction` | 반응 지우기 |
 | POST | `/api/rooms/{roomId}/place-candidates/{placeId}/confirm` | 확정 |
 | DELETE | `/api/rooms/{roomId}/place-candidates/{placeId}` | 후보 삭제 (조율 방은 확정 전만, 그 밖의 방은 일정에 없는 곳만) |
-| GET | `/api/rooms/{roomId}/place-candidates/{placeId}/photo` | 장소 사진 (Google 사진 주소로 302) |
 | GET | `/api/rooms/{roomId}/place-candidates/{placeId}/comments` | 장소 코멘트 목록 |
 | POST | `/api/rooms/{roomId}/place-candidates/{placeId}/comments` | 장소 코멘트 작성 |
 
@@ -25,7 +24,7 @@ Google Places로 장소를 검색하고, 방에 후보로 올리고, 멤버들�
 | [`PlaceCandidate`](entity/PlaceCandidate.java) | 방에 올라온 후보. `confirmedAt`이 있으면 확정된 장소, `votingDeadlineAt` / `deadlineProcessedAt`으로 투표 기한과 미응답 처리를 관리한다 |
 | [`PlaceReaction`](entity/PlaceReaction.java) | 멤버 한 명의 반응(`WANT`, `NOPE`, 기한 만료 시 시스템 부여 `ABSTAIN`). 멤버당 후보 하나에 1개 |
 | [`PlaceStage`](dto/PlaceStage.java) | 칸 계산. DB에 저장하지 않는다 |
-| [`PlaceCandidateService`](service/PlaceCandidateService.java) | 등록, 보드, 반응, 확정, 삭제, 사진, 코멘트 |
+| [`PlaceCandidateService`](service/PlaceCandidateService.java) | 등록, 보드, 반응, 확정, 삭제, 코멘트 |
 | [`PlaceDeadlineService`](service/PlaceDeadlineService.java) | 투표 기한이 지난 후보의 미응답 활동 멤버에게 `ABSTAIN`을 부여하고 `deadlineProcessedAt`과 활동 기록을 남긴다 |
 | [`PlaceDeadlineScheduler`](scheduler/PlaceDeadlineScheduler.java) | 매분 기한이 지난 후보가 있는 방을 찾아 방별 트랜잭션으로 `PlaceDeadlineService`를 실행한다 |
 | [`PlaceSearchService`](service/PlaceSearchService.java) | 검색 |

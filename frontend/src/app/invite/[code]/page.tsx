@@ -29,7 +29,11 @@ export default function InvitePage() {
         router.replace(`/login?next=${encodeURIComponent(here)}`);
         return;
       }
-      setError(errorMessage(err));
+      setError(
+        err instanceof ApiError && err.code === "ROOM_CAPACITY_EXCEEDED"
+          ? "방 정원(최대 10명)이 초과되어 입장할 수 없습니다."
+          : errorMessage(err),
+      );
       setBusy(false);
     }
   }

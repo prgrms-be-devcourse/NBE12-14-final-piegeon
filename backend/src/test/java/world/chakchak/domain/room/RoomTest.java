@@ -77,6 +77,14 @@ class RoomTest {
         class Success {
 
             @Test
+            @DisplayName("방을 만들면 최대 정원은 10명으로 설정된다")
+            void defaultsCapacityToTen() {
+                Room room = roomOf(RoomType.COORDINATED);
+
+                assertThat(room.getMaxCapacity()).isEqualTo(10);
+            }
+
+            @Test
             @DisplayName("조율 방은 SURVEYING으로 시작하고 의견 기한은 생성 시각 + 3일이다")
             void startsCoordinatedRoomInSurveying() {
                 Room room = roomOf(RoomType.COORDINATED);

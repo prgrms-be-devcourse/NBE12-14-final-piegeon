@@ -171,6 +171,8 @@ export interface AgendaListItem {
   eligible: boolean;
   myOptionId: number | null;
   resolvedOption: OptionRef | null;
+  // 미투표자를 빼면 만장일치라 지금 이 선지로 확정할 수 있으면 그 선지 id (V-10)
+  acceptableOptionId: number | null;
 }
 
 export interface CreateAgendaRequest {
@@ -202,6 +204,8 @@ export interface AgendaDetailResponse {
   votedCount: number;
   eligible: boolean;
   myOptionId: number | null;
+  // 미투표자를 빼면 만장일치라 지금 이 선지로 확정할 수 있으면 그 선지 id (V-10)
+  acceptableOptionId: number | null;
   options: AgendaOptionResult[];
 }
 
@@ -228,6 +232,9 @@ export interface PlaceSearchItem {
   name: string;
   address: string;
   placeType: string | null;
+  /** Google 장소 종류의 한국어 이름 (예: 역사적 명소, 시장) */
+  placeTypeLabel: string | null;
+  googleMapsUrl: string | null;
   alreadyRegistered: boolean;
 }
 
@@ -270,8 +277,6 @@ export interface PlaceDetailResponse {
   category: { value: PlaceCategory; label: string } | null;
   address: string;
   googleMapsUrl: string | null;
-  // 사진 API가 머지되기 전 백엔드에는 이 칸이 없다
-  photoUrl?: string | null;
   stage: PlaceStage;
   agreeCount: number;
   abstainCount: number;

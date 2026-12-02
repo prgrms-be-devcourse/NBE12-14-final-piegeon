@@ -140,7 +140,23 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
     });
   }
 
+  async function accept(label: string) {
+    const ok = await confirm({
+      title: `${label}(으)로 정할까요?`,
+      body: "투표한 사람이 모두 같은 걸 골랐어요. 아직 투표하지 않은 멤버를 기다리지 않고 지금 정해요",
+      notes: [
+        `${a ? a.votedCount : item.votedCount}/${item.totalVoter}명이 투표했어요`,
+        "정해진 뒤에는 표를 바꿀 수 없어요. 더 기다리려면 다음 회차를 열어 계속 골라요",
+      ],
+      confirmLabel: "이걸로 정하기",
+    });
+    if (!ok) return;
+    void run(() => api.acceptAgenda(roomId, item.agendaId));
+  }
+
   const rejectOption = a?.options.find((o) => o.value === "REJECT");
+  // 투표한 사람끼리는 모두 같은 걸 골라 지금 정할 수 있는 선지. 서버가 과반·최신 회차·방 상태까지 보고 알려 준다
+  const acceptable = a?.acceptableOptionId ? a.options.find((o) => o.optionId === a.acceptableOptionId) : undefined;
   // 예산은 멤버가 추가한 선지가 뒤에 붙어 섞이므로 금액순으로 보여 준다. value가 원 단위 금액이다
   const options = a
     ? item.subject === "BUDGET"
@@ -170,7 +186,7 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
           {dateTimeLabel(item.deadlineAt)}까지{" "}
           {isFinal
             ? "모두 동의하면 바로 확정되고, 장소와 일정을 고칠 수 없어요. 한 명이라도 반대하면 투표가 바로 끝나요"
-            : "모두 같은 걸 고르면 마지막 표가 들어오는 순간 정해지고, 그 뒤에는 바꿀 수 없어요"}
+            : "모두 같은 걸 고르면 마지막 표가 들어오는 순간 정해지고, 그 뒤에는 바꿀 수 없어요. 과반이 같은 걸 고르면 남은 사람을 기다리지 않고 정할 수도 있어요"}
           {isSurveySubject &&
             (endsAtDeparture
               ? ". 출발일 0시까지 못 정하면 가장 많이 고른 걸로 정해지고, 동점이거나 표가 없으면 방이 닫혀요"
@@ -231,6 +247,8 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
           })}
         </div>
       )}
+
+      {item.status === "VOTING" && a && a.status === "VOTING" && a.votedCount < a.totalVoter && <PendingVoters agenda={a} />}
 
       {rejectOpen && rejectOption && (
         <form
@@ -311,6 +329,24 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
         </form>
       )}
 
+      {/* 미투표자가 있어도 투표한 사람끼리 같은 걸 골랐으면, 지금 정할지 다음 회차로 계속 고를지 고른다 */}
+      {acceptable && !reopened && (
+        <div className="row">
+          <button
+            type="button"
+            className="btn btn-accent btn-sm"
+            disabled={busy}
+            aria-describedby={`accept-note-${item.agendaId}`}
+            onClick={() => void accept(acceptable.label)}
+          >
+            {acceptable.label}(으)로 정하기
+          </button>
+          <span id={`accept-note-${item.agendaId}`} className="small muted">
+            투표한 사람은 모두 {acceptable.label}을(를) 골랐어요
+          </span>
+        </div>
+      )}
+
       {/* 의견이 이미 갈렸을 때 기한까지 기다리지 않도록 투표 중에도 다음 회차로 넘길 수 있다 */}
       {item.status === "VOTING" && !isFinal && roomAllowsReopen && (
         <div className="row">
@@ -343,7 +379,9 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
           <span id={`round-note-${item.agendaId}`} className="small muted">
             {reopened
               ? `이 회차는 의견이 갈려서 못 정했어요. 이미 ${latestRound}회차 투표가 열렸어요`
-              : isCustom
+              : acceptable
+                ? "투표하지 않은 멤버가 있어 마감됐어요. 위 결과로 정하거나 다시 골라 봐요"
+                : isCustom
                 ? // 자유 안건은 최종 투표를 열어 끝났을 수도 있어 이유를 말하지 않는다
                   "이번에는 못 정하고 끝났어요. 다시 골라 봐요"
                 : "이번에는 의견이 갈려서 못 정했어요. 다시 골라 봐요"}
@@ -355,6 +393,55 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
       <AgendaComments agendaId={item.agendaId} closed={item.status !== "VOTING"} />
       {dialog}
     </section>
+  );
+}
+
+/**
+ * 투표 중인 안건에서 아직 고르지 않은 사람.
+ * 안건이 열린 뒤 들어온 사람은 투표 대상이 아니다. 방 인원과 투표 대상 수가 같으면 그런 사람이 없으니 이름을 보여 주고,
+ * 다르면 누가 대상인지 화면에서 알 수 없어 인원만 보여 준다
+ */
+function PendingVoters({ agenda }: { agenda: AgendaDetailResponse }) {
+  const { room, myMember } = useRoom();
+  const left = agenda.totalVoter - agenda.votedCount;
+
+  if (room.members.length !== agenda.totalVoter) {
+    return (
+      <>
+        <div className="vote-pend">
+          <span className="lb">아직 투표 전</span>
+          <span className="faces" aria-hidden="true">
+            {Array.from({ length: Math.min(left, 5) }, (_, i) => (
+              <span key={i} className="av s blank" />
+            ))}
+          </span>
+          <span className="names">{left}명이 아직 안 골랐어요</span>
+        </div>
+        <p className="vote-late">안건이 열린 뒤 들어온 사람은 이번 투표에서 빠져서 인원만 보여 줘요</p>
+      </>
+    );
+  }
+
+  const votedIds = new Set(agenda.options.flatMap((o) => o.voters.map((v) => v.memberId)));
+  const unvoted = room.members.filter((m) => !votedIds.has(m.memberId));
+  if (unvoted.length === 0) return null;
+  const mineLeft = unvoted.some((m) => m.memberId === myMember?.memberId);
+
+  return (
+    <div className="vote-pend">
+      <span className="lb">아직 투표 전</span>
+      <Faces names={unvoted.map((m) => m.name)} />
+      <span className="names">
+        {unvoted.map((m, i) => (
+          <span key={m.memberId}>
+            {i > 0 && ", "}
+            {m.name}
+            {m.memberId === myMember?.memberId && <span className="me-mark">(나)</span>}
+          </span>
+        ))}
+      </span>
+      {mineLeft && <span className="mine">내 표가 남았어요</span>}
+    </div>
   );
 }
 

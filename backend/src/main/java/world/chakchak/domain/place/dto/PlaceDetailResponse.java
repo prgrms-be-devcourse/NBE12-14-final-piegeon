@@ -13,10 +13,8 @@ public record PlaceDetailResponse(
         // 장소 종류. 분류할 수 없는 종류면 null
         CategoryLabel category,
         String address,
-        // "지도에서 열기" 버튼. 없으면 null
+        // "Google 지도에서 보기" 버튼. 사진·리뷰 확인용 링크. 없으면 null
         String googleMapsUrl,
-        // 사진 주소 (P-11). <img src>에 그대로 넣는다. 저장된 사진이 없으면 null
-        String photoUrl,
         PlaceStage stage,
         // 가고 싶어요 수 (남아 있는 멤버만)
         long agreeCount,
