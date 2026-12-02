@@ -11,7 +11,9 @@ import java.net.http.HttpResponse;
 import java.time.LocalDate;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
 import world.chakchak.IntegrationTest;
 
 @IntegrationTest
@@ -23,6 +25,7 @@ class SurveyMeApiIntegrationTest {
                     + "\"actPrefs\":[\"FOOD\",\"NATURE\"],\"avoidNote\":\"장거리 걷기\"}";
 
     @LocalServerPort private int port;
+    @Autowired private JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final HttpClient client = HttpClient.newHttpClient();
 
@@ -67,6 +70,40 @@ class SurveyMeApiIntegrationTest {
         assertError(get(path(fixture.roomId()) + "/me", fixture.cookie()), 404, "SURVEY_NOT_FOUND");
     }
 
+    @Test
+    void memberSurveyIsBlockedBeforeCloseAndAvailableAfterClose() throws Exception {
+        Fixture fixture = fixture();
+        String pendingMemberCookie = authenticatedCookie("pending-member");
+        assertThat(
+                        post(
+                                        "/api/rooms/invites/" + fixture.inviteCode() + "/join",
+                                        "",
+                                        pendingMemberCookie)
+                                .statusCode())
+                .isEqualTo(200);
+        post(path(fixture.roomId()), SURVEY_BODY, fixture.cookie());
+        long memberId =
+                jdbcTemplate.queryForObject(
+                        "select member.id from plan_room_member member "
+                                + "join survey_response response on response.plan_room_member_id = member.id "
+                                + "where member.plan_room_id = ? and member.left_at is null",
+                        Long.class,
+                        fixture.roomId());
+
+        HttpResponse<String> beforeClose =
+                get(path(fixture.roomId()) + "/members/" + memberId, fixture.cookie());
+        assertError(beforeClose, 409, "SURVEY_NOT_CLOSED");
+
+        jdbcTemplate.update(
+                "update plan_room set survey_closed_at = current_timestamp where id = ?",
+                fixture.roomId());
+        HttpResponse<String> afterClose =
+                get(path(fixture.roomId()) + "/members/" + memberId, fixture.cookie());
+        assertThat(afterClose.statusCode()).isEqualTo(200);
+        assertThat(objectMapper.readTree(afterClose.body()).path("data").path("budget").asLong())
+                .isEqualTo(10000);
+    }
+
     private Fixture fixture() throws Exception {
         String cookie = authenticatedCookie("owner");
         LocalDate start = LocalDate.now().plusDays(14);
@@ -80,7 +117,7 @@ class SurveyMeApiIntegrationTest {
         assertThat(created.statusCode()).isEqualTo(201);
         JsonNode data = objectMapper.readTree(created.body()).path("data");
         long roomId = data.has("roomId") ? data.path("roomId").asLong() : data.path("id").asLong();
-        return new Fixture(roomId, cookie);
+        return new Fixture(roomId, cookie, data.path("inviteCode").asText());
     }
 
     private String authenticatedCookie(String suffix) throws Exception {
@@ -120,5 +157,5 @@ class SurveyMeApiIntegrationTest {
         return "/api/rooms/" + roomId + "/survey";
     }
 
-    private record Fixture(long roomId, String cookie) {}
+    private record Fixture(long roomId, String cookie, String inviteCode) {}
 }
