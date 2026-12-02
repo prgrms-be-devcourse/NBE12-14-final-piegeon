@@ -71,7 +71,7 @@ class PlaceSearchServiceTest {
             }
 
             @Test
-            @DisplayName("결과의 이름, 주소, 종류와 다음 페이지 토큰을 그대로 돌려준다")
+            @DisplayName("결과의 이름, 주소, 종류, 한글 분류명, 지도 링크와 다음 페이지 토큰을 그대로 돌려준다")
             void returnsGoogleResult() {
                 RoomMember member = saveMember(saveRoom(RoomStatus.PLANNING), "민수");
                 given(placeSearchClient.search(anyString(), any()))
@@ -83,7 +83,14 @@ class PlaceSearchServiceTest {
 
                 assertThat(response.places())
                         .containsExactly(
-                                new PlaceSearchItem("place-1", "광장시장", "서울 종로구", "market", false));
+                                new PlaceSearchItem(
+                                        "place-1",
+                                        "광장시장",
+                                        "서울 종로구",
+                                        "market",
+                                        "시장",
+                                        "https://maps.google.com/?cid=place-1",
+                                        false));
                 assertThat(response.nextPageToken()).isEqualTo("next-token");
             }
 
@@ -175,7 +182,13 @@ class PlaceSearchServiceTest {
     }
 
     private GooglePlace googlePlace(String googlePlaceId, String name) {
-        return new GooglePlace(googlePlaceId, name, "서울 종로구", "market", null, null);
+        return new GooglePlace(
+                googlePlaceId,
+                name,
+                "서울 종로구",
+                "market",
+                "시장",
+                "https://maps.google.com/?cid=" + googlePlaceId);
     }
 
     private void saveCandidate(Room room, String googlePlaceId, RoomMember member) {

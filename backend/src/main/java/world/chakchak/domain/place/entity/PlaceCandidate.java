@@ -47,7 +47,7 @@ public class PlaceCandidate extends BaseEntity {
     @Column(name = "google_maps_url", length = 500)
     private String googleMapsUrl;
 
-    // 사진 프록시(P-11)에서 사진 주소를 받을 때 쓰는 Google 사진 이름. 사진이 없으면 null
+    // 예전 사진 프록시에서 쓰던 컬럼. 지금은 쓰지 않아 새로 저장할 때 null이 들어간다 (무중단 배포를 위해 컬럼만 유지)
     @Column(name = "photo_name", length = 500)
     private String photoName;
 

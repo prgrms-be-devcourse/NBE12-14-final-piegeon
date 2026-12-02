@@ -328,6 +328,25 @@ function PlaceCard({ item, active, onOpen }: { item: PlaceCandidateItem; active:
   );
 }
 
+function ExternalIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M9.5 2.5h4v4" />
+      <path d="M13.5 2.5 7.5 8.5" />
+      <path d="M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3" />
+    </svg>
+  );
+}
+
+function PinIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10 18s6-5.2 6-10a6 6 0 0 0-12 0c0 4.8 6 10 6 10Z" />
+      <circle cx="10" cy="8" r="2.2" />
+    </svg>
+  );
+}
+
 function PlaceSearch({
   full,
   fullHint = "후보가 꽉 찼어요. 한 명만 원하는 곳을 정리하면 더 올릴 수 있어요",
@@ -395,14 +414,31 @@ function PlaceSearch({
         <ul className="stack" style={{ listStyle: "none", margin: 0, padding: 0, gap: 6 }}>
           {results.length === 0 && <li className="muted">찾은 곳이 없어요. 다른 이름으로 찾아 보세요</li>}
           {results.map((p) => (
-            <li key={p.googlePlaceId} className="row" style={{ flexWrap: "nowrap", padding: "8px 0", borderTop: "1px solid var(--line)" }}>
-              <span className="stack grow" style={{ gap: 0 }}>
-                <b>{p.name}</b>
+            <li key={p.googlePlaceId} className="place-search-item">
+              <span className="place-search-info">
+                <span className="place-search-name">
+                  <b>{p.name}</b>
+                  {p.placeTypeLabel && <span className="place-type-tag">{p.placeTypeLabel}</span>}
+                </span>
                 <span className="small muted">{p.address}</span>
               </span>
-              <button type="button" className="btn btn-line btn-sm" disabled={busy || p.alreadyRegistered || full} onClick={() => register(p)}>
-                {p.alreadyRegistered ? "이미 올라왔어요" : "올리기"}
-              </button>
+              <span className="place-search-actions">
+                {p.googleMapsUrl && (
+                  <a
+                    href={p.googleMapsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-ghost btn-sm place-map-link"
+                    aria-label={`지도에서 보기, ${p.name}`}
+                  >
+                    지도에서 보기
+                    <ExternalIcon />
+                  </a>
+                )}
+                <button type="button" className="btn btn-line btn-sm" disabled={busy || p.alreadyRegistered || full} onClick={() => register(p)}>
+                  {p.alreadyRegistered ? "이미 올라왔어요" : "올리기"}
+                </button>
+              </span>
             </li>
           ))}
         </ul>
@@ -434,7 +470,6 @@ function PlacePanel({
   const [body, setBody] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [photoFailed, setPhotoFailed] = useState(false);
   const { confirm, dialog } = useConfirm();
 
   const d: PlaceDetailResponse | undefined = detail.data;
@@ -489,10 +524,6 @@ function PlacePanel({
         </button>
       </div>
       <div className="p-body">
-        {d?.photoUrl && !photoFailed && (
-          // 서버가 Google 사진 주소로 넘겨준다(302). 키는 브라우저에 보이지 않는다
-          <img className="photo" src={d.photoUrl} alt={`${item.name} 사진`} onError={() => setPhotoFailed(true)} />
-        )}
         <div className="stack" style={{ gap: 4 }}>
           <h2 className="h2">{item.name}</h2>
           <p className="small muted">
@@ -500,12 +531,14 @@ function PlacePanel({
             {item.address}
           </p>
           <p className="small muted">{item.suggestedBy.name}님이 올렸어요</p>
-          {d?.googleMapsUrl && (
-            <a href={d.googleMapsUrl} target="_blank" rel="noopener noreferrer" className="small">
-              Google 지도에서 열기
-            </a>
-          )}
         </div>
+        {d?.googleMapsUrl && (
+          <a href={d.googleMapsUrl} target="_blank" rel="noopener noreferrer" className="place-map-card">
+            <PinIcon />
+            <span className="grow">Google 지도에서 사진·리뷰 보기</span>
+            <ExternalIcon />
+          </a>
+        )}
 
         {editable && (
           <section className="stack" aria-label="내 표시" style={{ gap: 8 }}>
