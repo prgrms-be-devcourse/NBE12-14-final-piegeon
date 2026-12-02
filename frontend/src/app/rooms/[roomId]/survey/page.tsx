@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useRoom } from "@/components/room";
 import { useConfirm } from "@/components/ConfirmDialog";
-import { Avatar, CopyButton, Loading, Notice } from "@/components/ui";
+import { Avatar, CheckIcon, CopyButton, Loading, Notice } from "@/components/ui";
 import { ApiError, api, errorMessage } from "@/lib/api";
 import { won } from "@/lib/format";
 import { requestRefresh, useApi } from "@/lib/hooks";
@@ -50,12 +50,6 @@ export default function SurveyPage() {
     </>
   );
 }
-
-const CHECK = (
-  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M3.5 8.5l3 3 6-6.5" />
-  </svg>
-);
 
 /**
  * 누가 냈고 누가 아직인지. 낸 사람은 실선 테두리와 체크, 아직인 사람은 점선 테두리와 점으로 나눈다.
@@ -111,7 +105,7 @@ function SubmitStatus() {
             <li key={m.memberId} className={m.surveySubmitted ? "sv-pill done" : "sv-pill wait"}>
               <span className="st-av" aria-hidden="true">
                 <Avatar name={m.name} />
-                {m.surveySubmitted ? <span className="st-bd">{CHECK}</span> : <span className="st-bd w" />}
+                {m.surveySubmitted ? <span className="st-bd"><CheckIcon /></span> : <span className="st-bd w" />}
               </span>
               <span className="nm">
                 {m.name}

@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import { isCoordinated, useRoom } from "@/components/room";
 import { CategoryIcon } from "@/components/CategoryIcon";
-import { Avatar, CopyButton, Faces, PlaneIcon } from "@/components/ui";
+import { Avatar, CheckIcon, CopyButton, Faces, PlaneIcon } from "@/components/ui";
 import { api } from "@/lib/api";
 import { dDay, dateLabel, dateTimeLabel, feedTime, tripLength } from "@/lib/format";
 import { topics, useApi } from "@/lib/hooks";
@@ -83,12 +83,6 @@ export default function RoomHome() {
   return isCoordinated(room) ? <CoordinatedHome /> : <FreeHome />;
 }
 
-const CHECK_ICON = (
-  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M3.5 8.5l3 3 6-6.5" />
-  </svg>
-);
-
 const CLOCK_ICON = (
   <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
     <circle cx="8" cy="8" r="6.2" />
@@ -151,7 +145,7 @@ function CoordinatedHome() {
                 {/* 설문 화면과 같은 체크·점 표시를 아바타에 붙인다 */}
                 <span className="st-av" aria-hidden="true">
                   <Avatar name={m.name} size="l" />
-                  {m.surveySubmitted ? <span className="st-bd">{CHECK_ICON}</span> : <span className="st-bd w" />}
+                  {m.surveySubmitted ? <span className="st-bd"><CheckIcon /></span> : <span className="st-bd w" />}
                 </span>
                 <span className="stack" style={{ gap: 0, minWidth: 0 }}>
                   <span style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -160,7 +154,7 @@ function CoordinatedHome() {
                   </span>
                   {m.surveySubmitted ? (
                     <span className="st-line ok">
-                      {CHECK_ICON}
+                      <CheckIcon />
                       설문을 냈어요
                     </span>
                   ) : (

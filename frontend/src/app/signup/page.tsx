@@ -4,14 +4,13 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { AuthShell } from "@/components/AuthShell";
-import { Notice } from "@/components/ui";
+import { CheckIcon, Notice } from "@/components/ui";
 import { ApiError, api, errorMessage } from "@/lib/api";
 import { safeNext } from "@/lib/hooks";
 
-// 백엔드 SignupRequest와 같은 규칙. 서버까지 가기 전에 칸마다 먼저 알려 준다.
-// 모양(이름@도메인.끝)이 아예 아니면 형식 오류, 끝부분이 영문 두 글자 이상이 아니면(a@b.1, a@b.c) 끝부분 오류로 나눠 알린다
-const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const EMAIL_RULE = /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/;
+// 이름·비밀번호는 백엔드 SignupRequest와 같은 규칙. 서버까지 가기 전에 칸마다 먼저 알려 준다.
+// 이메일은 백엔드 @Email에 더해 도메인에 점이 있는 모양(이름@도메인.끝)을 확인하며, punycode(xn--...) 끝부분도 그대로 받는다
+const EMAIL_RULE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PASSWORD_CHARS = /^[\x21-\x7E]*$/;
 // 영문, 숫자, 기호를 각각 하나 이상 넣어야 한다
 const PASSWORD_MIX = /^(?=.*[A-Za-z])(?=.*[0-9])(?=.*[\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E]).*$/;
@@ -29,6 +28,8 @@ const COMMON_DOMAINS = [
   "hotmail.com",
   "yahoo.com",
 ];
+// 흔한 도메인과 한 글자 차이지만 실제로 존재하는 메일 도메인. 오타로 오인해 제안하지 않는다
+const KNOWN_DOMAINS = new Set([...COMMON_DOMAINS, "mail.com", "ymail.com", "email.com"]);
 const TLD_TYPOS: Record<string, string> = { con: "com", cmo: "com", ocm: "com", vom: "com", nte: "net", ner: "net" };
 
 /** 두 글자 사이 편집 거리. 한 글자 넣기·빼기·바꾸기와 옆 글자 뒤바꿈(gamil → gmail)을 한 번으로 센다 */
@@ -44,22 +45,15 @@ function editDistance(a: string, b: string): number {
   return d[a.length][b.length];
 }
 
-/** 흔한 도메인과 두 글자 이내로 다르거나 끝부분이 흔한 오타면 고친 도메인을 준다. 맞는 주소거나 짐작이 안 되면 null */
+/** 흔한 도메인과 한 글자 차이거나 끝부분이 흔한 오타면 고친 도메인을 준다. 맞는 주소거나 짐작이 안 되면 null */
 function suggestDomain(email: string): string | null {
   const at = email.lastIndexOf("@");
   if (at < 1) return null;
   const domain = email.slice(at + 1).toLowerCase();
-  if (!domain.includes(".") || COMMON_DOMAINS.includes(domain)) return null;
-  let best: string | null = null;
-  let bestDistance = 3;
+  if (!domain.includes(".") || KNOWN_DOMAINS.has(domain)) return null;
   for (const candidate of COMMON_DOMAINS) {
-    const distance = editDistance(domain, candidate);
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      best = candidate;
-    }
+    if (editDistance(domain, candidate) === 1) return candidate;
   }
-  if (best) return best;
   const parts = domain.split(".");
   const tld = parts.pop() ?? "";
   const fixed = TLD_TYPOS[tld];
@@ -77,8 +71,7 @@ function validate(name: string, email: string, password: string, passwordConfirm
   else if (n.length > 50) errors.name = "이름은 50자 이하로 입력해 주세요.";
   if (!m) errors.email = "이메일을 입력해 주세요.";
   else if (m.length > 255) errors.email = "이메일은 255자 이하로 입력해 주세요.";
-  else if (!EMAIL_SHAPE.test(m)) errors.email = "이메일 형식이 아니에요. 예: name@example.com";
-  else if (!EMAIL_RULE.test(m)) errors.email = "이메일 끝부분을 확인해 주세요. 예: .com, .net";
+  else if (!EMAIL_RULE.test(m)) errors.email = "이메일 형식이 아니에요. 예: name@example.com";
   if (!password) errors.password = "비밀번호를 입력해 주세요.";
   else if (!PASSWORD_CHARS.test(password)) errors.password = "비밀번호는 공백 없이 영문, 숫자, 기호만 쓸 수 있어요.";
   else if (password.length < 8 || password.length > 64) errors.password = "비밀번호는 8자 이상 64자 이하로 입력해 주세요.";
@@ -106,9 +99,7 @@ function FieldMessage({ id, error, help, ok }: { id: string; error?: string; hel
   if (ok) {
     return (
       <span id={id} className="help ok">
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M3.5 8.5l3 3 6-6.5" />
-        </svg>
+        <CheckIcon />
         {ok}
       </span>
     );
