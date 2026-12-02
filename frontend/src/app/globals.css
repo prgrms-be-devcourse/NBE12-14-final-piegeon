@@ -1197,7 +1197,6 @@ dialog.confirm[open] { animation: cf-pop 0.18s ease-out; }
   font-size: 14px; border: 1px solid var(--line); background: var(--surface); max-width: 100%;
   transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
 }
-.sv-pill.interactive { min-height: 0; min-width: 0; max-width: none; padding: 0; border: 0; background: transparent; }
 .sv-pill-button {
   display: inline-flex; align-items: center; gap: 10px; min-height: 42px; min-width: 0; max-width: 100%; box-sizing: border-box;
   padding: 0 14px 0 7px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface);
@@ -1222,6 +1221,7 @@ dialog.confirm[open] { animation: cf-pop 0.18s ease-out; }
 .sv-pill.wait .nm { color: var(--ink-2); }
 .sv-pill.wait .av { opacity: 0.7; }
 .sv-pill.wait .st { color: var(--warn); }
+.sv-pill.interactive { min-height: 0; min-width: 0; max-width: 100%; padding: 0; border: 0; background: transparent; }
 .sv-foot { margin: 0; font-size: 13px; color: var(--ink-2); }
 .sv-foot.mine { color: var(--accent); }
 .sv-foot.ok { color: var(--ok); }
