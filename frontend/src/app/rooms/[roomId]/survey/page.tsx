@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useRoom } from "@/components/room";
 import { useConfirm } from "@/components/ConfirmDialog";
-import { Avatar, CopyButton, Loading, Notice } from "@/components/ui";
+import { Avatar, CheckIcon, CopyButton, Loading, Notice } from "@/components/ui";
 import { ApiError, api, errorMessage } from "@/lib/api";
 import { won } from "@/lib/format";
 import { requestRefresh, useApi } from "@/lib/hooks";
@@ -29,14 +29,7 @@ export default function SurveyPage() {
         )}
       </div>
 
-      <section aria-label="제출 현황" className="row" style={{ gap: 10 }}>
-        {room.members.map((m) => (
-          <span key={m.memberId} className="row" style={{ gap: 8, height: 40, padding: "0 14px 0 6px", borderRadius: 999, background: "var(--surface)", boxShadow: "inset 0 0 0 1px var(--line)", fontSize: 14 }}>
-            <Avatar name={m.name} />
-            {m.name}, {m.surveySubmitted ? "냈어요" : "아직"}
-          </span>
-        ))}
-      </section>
+      <SubmitStatus />
 
       {options.loading && <Loading />}
       {options.error && <Notice kind="err">{options.error.message}</Notice>}
@@ -55,6 +48,78 @@ export default function SurveyPage() {
           />
         ))}
     </>
+  );
+}
+
+/**
+ * 누가 냈고 누가 아직인지. 낸 사람은 실선 테두리와 체크, 아직인 사람은 점선 테두리와 점으로 나눈다.
+ * 색을 못 봐도 글자와 테두리 모양으로 구분된다
+ */
+function SubmitStatus() {
+  const { room, myMember } = useRoom();
+  const members = room.members;
+  const total = members.length;
+  const done = members.filter((m) => m.surveySubmitted).length;
+  const pending = members.filter((m) => !m.surveySubmitted);
+  // 설문을 더 받지 않는 방이면 내 설문을 내라고 하지 않는다
+  const iAmPending =
+    pending.some((m) => m.memberId === myMember?.memberId) && room.status !== "FINALIZED" && room.status !== "EXPIRED";
+
+  let foot: string;
+  let footClass = "";
+  if (pending.length === 0) {
+    foot = "모두 냈어요. 갈린 것만 같이 정하기에 올라와요";
+    footClass = "ok";
+  } else if (iAmPending) {
+    foot = "내 설문이 아직이에요. 아래에서 답하고 내 주세요";
+    footClass = "mine";
+  } else if (room.surveyClosedAt) {
+    // 설문 마감 뒤에 들어온 사람은 같이 정하기가 이미 열려 있다
+    foot = `${pending.map((m) => m.name).join(", ")}님은 아직 안 냈어요`;
+  } else {
+    foot = `${pending.map((m) => m.name).join(", ")}님이 내면 같이 정하기가 열려요`;
+  }
+
+  return (
+    <section className="sv" aria-labelledby="sv-h">
+      <div className="sv-h">
+        <h2 className="h3" id="sv-h">
+          설문 제출 현황
+        </h2>
+        <span className="sv-n">
+          <b className={done === total ? "all" : undefined}>{done}</b> / {total}명 제출
+        </span>
+      </div>
+      {/* 사람 수만큼 칸을 나눠 몇 명 남았는지 세지 않아도 보이게 한다 */}
+      <div className="sv-bar" aria-hidden="true">
+        {members.map((m) => (
+          <i key={m.memberId} className={m.surveySubmitted ? "on" : undefined} />
+        ))}
+      </div>
+      <ul className="sv-pills">
+        {members.map((m) => {
+          const me = myMember?.memberId === m.memberId;
+          const status = m.surveySubmitted ? "제출 완료" : "아직 안 냈어요";
+          return (
+            // 화면 읽기 프로그램에는 "이름 (나), 제출 완료"처럼 글자로 읽힌다. 아바타와 칸막이는 읽지 않는다
+            <li key={m.memberId} className={m.surveySubmitted ? "sv-pill done" : "sv-pill wait"}>
+              <span className="st-av" aria-hidden="true">
+                <Avatar name={m.name} />
+                {m.surveySubmitted ? <span className="st-bd"><CheckIcon /></span> : <span className="st-bd w" />}
+              </span>
+              <span className="nm">
+                {m.name}
+                {me && <span className="me-mark">(나)</span>}
+              </span>
+              <span className="sep" aria-hidden="true" />
+              <span className="sr-only">, </span>
+              <span className="st">{status}</span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className={footClass ? `sv-foot ${footClass}` : "sv-foot"}>{foot}</p>
+    </section>
   );
 }
 

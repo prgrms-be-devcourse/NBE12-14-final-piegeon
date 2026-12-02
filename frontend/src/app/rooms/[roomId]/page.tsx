@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import { isCoordinated, useRoom } from "@/components/room";
 import { CategoryIcon } from "@/components/CategoryIcon";
-import { Avatar, CopyButton, Faces, PlaneIcon } from "@/components/ui";
+import { Avatar, CheckIcon, CopyButton, Faces, PlaneIcon } from "@/components/ui";
 import { api } from "@/lib/api";
 import { dDay, dateLabel, dateTimeLabel, feedTime, tripLength } from "@/lib/format";
 import { topics, useApi } from "@/lib/hooks";
@@ -83,6 +83,13 @@ export default function RoomHome() {
   return isCoordinated(room) ? <CoordinatedHome /> : <FreeHome />;
 }
 
+const CLOCK_ICON = (
+  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+    <circle cx="8" cy="8" r="6.2" />
+    <path d="M8 4.8V8l2.2 1.4" />
+  </svg>
+);
+
 function CoordinatedHome() {
   const { roomId, room, myMember } = useRoom();
   const base = `/rooms/${roomId}`;
@@ -118,6 +125,9 @@ function CoordinatedHome() {
         <section aria-labelledby="ppl-h">
           <div className="sec-h">
             <h2 id="ppl-h">{room.members.length}명은 지금</h2>
+            <span className="small muted">
+              설문 {room.members.filter((m) => m.surveySubmitted).length} / {room.members.length}명 냈어요
+            </span>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 12 }}>
             {room.members.map((m) => (
@@ -132,13 +142,27 @@ function CoordinatedHome() {
                   boxShadow: myMember?.memberId === m.memberId ? "inset 0 0 0 1.5px var(--accent)" : undefined,
                 }}
               >
-                <Avatar name={m.name} size="l" />
+                {/* 설문 화면과 같은 체크·점 표시를 아바타에 붙인다 */}
+                <span className="st-av" aria-hidden="true">
+                  <Avatar name={m.name} size="l" />
+                  {m.surveySubmitted ? <span className="st-bd"><CheckIcon /></span> : <span className="st-bd w" />}
+                </span>
                 <span className="stack" style={{ gap: 0, minWidth: 0 }}>
-                  <span style={{ fontWeight: 600 }}>
+                  <span style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {m.name}
                     {myMember?.memberId === m.memberId && " (나)"}
                   </span>
-                  <span className="small muted">{m.surveySubmitted ? "설문을 냈어요" : "설문 전이에요"}</span>
+                  {m.surveySubmitted ? (
+                    <span className="st-line ok">
+                      <CheckIcon />
+                      설문을 냈어요
+                    </span>
+                  ) : (
+                    <span className="st-line w">
+                      {CLOCK_ICON}
+                      설문 전이에요
+                    </span>
+                  )}
                 </span>
               </div>
             ))}
