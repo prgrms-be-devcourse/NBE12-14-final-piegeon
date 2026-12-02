@@ -118,6 +118,8 @@ export const api = {
   submitSurvey: (roomId: number | string, req: SubmitSurveyRequest) =>
     post<SubmitSurveyResponse>(`${room(roomId)}/survey`, req),
   mySurvey: (roomId: number | string) => get<SurveyMeResponse>(`${room(roomId)}/survey/me`),
+  memberSurvey: (roomId: number | string, memberId: number | string) =>
+    get<SurveyMeResponse>(`${room(roomId)}/survey/members/${memberId}`),
 
   // 같이 정하기
   agendas: (roomId: number | string) => get<AgendaListResponse>(`${room(roomId)}/agendas`),
