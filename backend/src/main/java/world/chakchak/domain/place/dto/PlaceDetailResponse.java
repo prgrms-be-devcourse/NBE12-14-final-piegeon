@@ -27,7 +27,15 @@ public record PlaceDetailResponse(
         LocalDateTime confirmedAt,
         // 남아 있는 멤버 전원의 반응 (나도 포함). 프론트가 내 memberId로 "나는 여기"를, 나머지로 "친구들은"을 그린다
         List<MemberReaction> reactions,
-        long commentCount) {
+        long commentCount,
+        // 미응답(ABSTAIN) 수 (남아 있는 멤버만)
+        long abstainCount,
+        // 투표 마감 시각. 자유 방이면 null
+        LocalDateTime votingDeadlineAt,
+        // 기한 만료 미응답 처리 시각. 처리 전이면 null
+        LocalDateTime deadlineProcessedAt,
+        // 지금 확정 버튼을 누를 수 있는지 (이미 확정됐으면 false)
+        boolean canConfirm) {
 
     /** 멤버 한 명의 반응. 아직 안 골랐으면 reaction이 null */
     public record MemberReaction(Long memberId, String name, ReactionLabel reaction) {}

@@ -1,5 +1,6 @@
 package world.chakchak.domain.place.repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -54,4 +55,26 @@ public interface PlaceReactionRepository extends JpaRepository<PlaceReaction, Lo
     @Modifying
     @Query("delete from PlaceReaction reaction where reaction.placeCandidate = :placeCandidate")
     int deleteAllByPlaceCandidate(@Param("placeCandidate") PlaceCandidate placeCandidate);
+
+    /** 방의 후보별 특정 반응 수 (활동 멤버만). 보드 조회에서 ABSTAIN 수를 한 쿼리로 집계한다 */
+    @Query(
+            """
+            select reaction.placeCandidate.id as placeId, count(reaction) as count
+            from PlaceReaction reaction
+            where reaction.placeCandidate.room = :room
+              and reaction.reaction = :reaction
+              and reaction.member.leftAt is null
+            group by reaction.placeCandidate.id
+            """)
+    List<PlaceReactionCount> countActiveByRoomAndReaction(
+            @Param("room") Room room, @Param("reaction") PlaceReactionType reaction);
+
+    /** 여러 후보에 달린 반응을 한 번에 조회한다 (기한 만료 미응답 처리용) */
+    List<PlaceReaction> findAllByPlaceCandidateIn(Collection<PlaceCandidate> placeCandidates);
+
+    interface PlaceReactionCount {
+        Long getPlaceId();
+
+        long getCount();
+    }
 }

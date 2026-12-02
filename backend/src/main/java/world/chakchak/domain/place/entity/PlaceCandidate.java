@@ -7,6 +7,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -25,6 +26,9 @@ import world.chakchak.global.entity.BaseEntity;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class PlaceCandidate extends BaseEntity {
+
+    static final Duration MIN_VOTING_DURATION = Duration.ofHours(6);
+    static final Duration MAX_VOTING_DURATION = Duration.ofDays(7);
 
     // 후보가 속한 방
     @ManyToOne(fetch = FetchType.LAZY)
@@ -60,6 +64,14 @@ public class PlaceCandidate extends BaseEntity {
     @Column(name = "confirmed_at")
     private LocalDateTime confirmedAt;
 
+    // 투표 기한 (조율 방만 설정, 자유 방은 null)
+    @Column(name = "voting_deadline_at")
+    private LocalDateTime votingDeadlineAt;
+
+    // 기한 만료 미응답 처리 시각 (미처리면 null)
+    @Column(name = "deadline_processed_at")
+    private LocalDateTime deadlineProcessedAt;
+
     private PlaceCandidate(
             Room room,
             String googlePlaceId,
@@ -68,7 +80,8 @@ public class PlaceCandidate extends BaseEntity {
             String address,
             String googleMapsUrl,
             String photoName,
-            RoomMember suggestedBy) {
+            RoomMember suggestedBy,
+            LocalDateTime votingDeadlineAt) {
         this.room = room;
         this.googlePlaceId = googlePlaceId;
         this.name = name;
@@ -77,6 +90,7 @@ public class PlaceCandidate extends BaseEntity {
         this.googleMapsUrl = googleMapsUrl;
         this.photoName = photoName;
         this.suggestedBy = suggestedBy;
+        this.votingDeadlineAt = votingDeadlineAt;
     }
 
     public static PlaceCandidate create(
@@ -88,6 +102,28 @@ public class PlaceCandidate extends BaseEntity {
             String googleMapsUrl,
             String photoName,
             RoomMember suggestedBy) {
+        return create(
+                room,
+                googlePlaceId,
+                name,
+                placeType,
+                address,
+                googleMapsUrl,
+                photoName,
+                suggestedBy,
+                null);
+    }
+
+    public static PlaceCandidate create(
+            Room room,
+            String googlePlaceId,
+            String name,
+            String placeType,
+            String address,
+            String googleMapsUrl,
+            String photoName,
+            RoomMember suggestedBy,
+            LocalDateTime votingDeadlineAt) {
         return new PlaceCandidate(
                 room,
                 googlePlaceId,
@@ -96,7 +132,36 @@ public class PlaceCandidate extends BaseEntity {
                 address,
                 googleMapsUrl,
                 photoName,
-                suggestedBy);
+                suggestedBy,
+                votingDeadlineAt);
+    }
+
+    /**
+     * 조율 방 장소 후보의 동적 투표 마감 시각을 계산한다. 자유 방은 기한이 없어 null을 돌려준다.
+     *
+     * <p>출발 시각(여행 시작일 00:00)까지 남은 시간의 1/3을 [6시간, 7일] 범위로 고정해 등록 시각에 더하고, 출발 시각을 넘지 않게 자른다. 이미 출발
+     * 시각이 됐거나 지났으면 출발 시각 그대로 돌려준다.
+     */
+    public static LocalDateTime calculateVotingDeadline(Room room, LocalDateTime now) {
+        if (!room.isCoordinated()) {
+            return null;
+        }
+        LocalDateTime departureStart = room.getStartDate().atStartOfDay();
+        Duration remaining = Duration.between(now, departureStart);
+        if (!remaining.isPositive()) {
+            return departureStart;
+        }
+        Duration oneThird = remaining.dividedBy(3);
+        Duration clamped;
+        if (oneThird.compareTo(MIN_VOTING_DURATION) < 0) {
+            clamped = MIN_VOTING_DURATION;
+        } else if (oneThird.compareTo(MAX_VOTING_DURATION) > 0) {
+            clamped = MAX_VOTING_DURATION;
+        } else {
+            clamped = oneThird;
+        }
+        LocalDateTime candidate = now.plus(clamped);
+        return candidate.isAfter(departureStart) ? departureStart : candidate;
     }
 
     public void confirm(Clock clock) {
@@ -108,5 +173,33 @@ public class PlaceCandidate extends BaseEntity {
 
     public boolean isConfirmed() {
         return confirmedAt != null;
+    }
+
+    public void markDeadlineProcessed(LocalDateTime processedAt) {
+        if (isDeadlineProcessed()) {
+            return;
+        }
+        this.deadlineProcessedAt = processedAt;
+    }
+
+    public boolean isDeadlineProcessed() {
+        return deadlineProcessedAt != null;
+    }
+
+    /**
+     * 지금 확정할 수 있는지 판정한다.
+     *
+     * <p>이미 확정됐으면 false다. 미응답 처리 전이면 활동 멤버 전원 WANT, 처리 후이면 실제 응답자(WANT + NOPE)의 과반수 초과(WANT * 2 >
+     * respondedCount)일 때만 true다.
+     */
+    public boolean canConfirm(long wantCount, long nopeCount, long activeMemberCount) {
+        if (isConfirmed()) {
+            return false;
+        }
+        if (isDeadlineProcessed()) {
+            long respondedCount = wantCount + nopeCount;
+            return respondedCount > 0 && wantCount * 2 > respondedCount;
+        }
+        return activeMemberCount > 0 && wantCount >= activeMemberCount;
     }
 }

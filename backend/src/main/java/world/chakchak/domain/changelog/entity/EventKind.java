@@ -12,6 +12,7 @@ public enum EventKind {
     PLACE_DELETED,
     PLACE_STAGE_CHANGED,
     PLACE_CONFIRMED,
+    PLACE_DEADLINE_PROCESSED,
     SCHEDULE_CHANGED,
     PLAN_FINALIZED,
     // 메모 카테고리나 메모를 추가, 수정, 삭제했다

@@ -38,6 +38,7 @@ import world.chakchak.domain.changelog.event.RoomEvent;
 import world.chakchak.domain.comment.dto.CommentRequest;
 import world.chakchak.domain.comment.event.CommentCreatedEvent;
 import world.chakchak.domain.place.dto.GooglePlace;
+import world.chakchak.domain.place.dto.MajorityNotReachedData;
 import world.chakchak.domain.place.dto.MemberRef;
 import world.chakchak.domain.place.dto.NotFullyAgreedData;
 import world.chakchak.domain.place.dto.PlaceAlreadyRegisteredData;
@@ -58,6 +59,7 @@ import world.chakchak.domain.place.event.PlaceAgreementChangedEvent;
 import world.chakchak.domain.place.repository.PlaceCandidateRepository;
 import world.chakchak.domain.place.repository.PlaceReactionRepository;
 import world.chakchak.domain.place.service.PlaceCandidateService;
+import world.chakchak.domain.place.service.PlaceDeadlineService;
 import world.chakchak.domain.place.service.PlaceSearchClient;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomMember;
@@ -81,6 +83,7 @@ import world.chakchak.global.error.CommonErrorCode;
 class PlaceCandidateServiceTest {
 
     @Autowired private PlaceCandidateService placeCandidateService;
+    @Autowired private PlaceDeadlineService placeDeadlineService;
     @Autowired private PlaceCandidateRepository placeCandidateRepository;
     @Autowired private PlaceReactionRepository placeReactionRepository;
     @Autowired private RoomRepository roomRepository;
@@ -146,9 +149,14 @@ class PlaceCandidateServiceTest {
 
                 assertThat(item.stage()).isEqualTo(PlaceStage.CONFIRMED);
                 assertThat(item.confirmedAt()).isNotNull();
+                assertThat(item.votingDeadlineAt()).isNull();
+                assertThat(item.deadlineProcessedAt()).isNull();
+                assertThat(item.abstainCount()).isZero();
+                assertThat(item.canConfirm()).isFalse();
                 PlaceCandidate saved =
                         placeCandidateRepository.findById(item.placeId()).orElseThrow();
                 assertThat(saved.isConfirmed()).isTrue();
+                assertThat(saved.getVotingDeadlineAt()).isNull();
                 // MySQL DATETIME(6)는 마이크로초 단위로 반올림하므로 Linux 나노초 시계와 1μs 이내 오차를 허용한다
                 assertThat(saved.getConfirmedAt())
                         .isCloseTo(item.confirmedAt(), within(1, ChronoUnit.MICROS));
@@ -167,6 +175,10 @@ class PlaceCandidateServiceTest {
 
                 assertThat(item.stage()).isEqualTo(PlaceStage.FULL);
                 assertThat(item.confirmedAt()).isNull();
+                assertThat(item.votingDeadlineAt()).isNotNull();
+                assertThat(item.deadlineProcessedAt()).isNull();
+                assertThat(item.abstainCount()).isZero();
+                assertThat(item.canConfirm()).isTrue();
                 assertThat(placeCandidateRepository.findById(item.placeId()).orElseThrow())
                         .returns(false, PlaceCandidate::isConfirmed);
             }
@@ -192,6 +204,10 @@ class PlaceCandidateServiceTest {
                 assertThat(item.agreedBy()).containsExactly(me);
                 assertThat(item.suggestedBy()).isEqualTo(me);
                 assertThat(item.confirmedAt()).isNull();
+                assertThat(item.abstainCount()).isZero();
+                assertThat(item.votingDeadlineAt()).isNotNull();
+                assertThat(item.deadlineProcessedAt()).isNull();
+                assertThat(item.canConfirm()).isFalse();
             }
 
             @Test
@@ -875,10 +891,79 @@ class PlaceCandidateServiceTest {
                 // 철수를 세면 바뀌기 전이 "몇 명이 좋아해요"가 된다
                 assertThat(stageLogs(room)).containsExactly("광장시장: 한 명만 원해요 → 다 같이 가고 싶어요");
             }
+
+            @Test
+            @DisplayName("기한 처리 후 미응답(ABSTAIN)인 멤버도 WANT나 NOPE로 바꾸거나 취소할 수 있다")
+            void allowsLateReactionOverrideAndCancelAfterDeadline() {
+                Room room = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3));
+                RoomMember minsu = saveMember(room, "민수");
+                RoomMember jiyoung = saveMember(room, "지영");
+                RoomMember chulsu = saveMember(room, "철수");
+                long placeId = register(minsu, "place-1").placeId();
+                expireAndProcessDeadline(room, placeId);
+
+                PlaceDetailResponse afterDeadline =
+                        placeCandidateService.getDetail(
+                                room.getId(), placeId, jiyoung.getUser().getId());
+                assertThat(afterDeadline.abstainCount()).isEqualTo(2);
+                assertThat(afterDeadline.deadlineProcessedAt()).isNotNull();
+                assertThat(afterDeadline.canConfirm()).isTrue();
+                assertThat(afterDeadline.reactions())
+                        .extracting(MemberReaction::name, MemberReaction::reaction)
+                        .containsExactly(
+                                tuple("민수", ReactionLabel.of(PlaceReactionType.WANT)),
+                                tuple("지영", ReactionLabel.of(PlaceReactionType.ABSTAIN)),
+                                tuple("철수", ReactionLabel.of(PlaceReactionType.ABSTAIN)));
+
+                // 지영이 ABSTAIN -> NOPE로 변경하면 1:1 동점이 되어 canConfirm이 false가 된다
+                PlaceDetailResponse afterNope = press(jiyoung, placeId, PlaceReactionType.NOPE);
+                assertThat(afterNope.abstainCount()).isEqualTo(1);
+                assertThat(afterNope.canConfirm()).isFalse();
+                assertThat(afterNope.reactions())
+                        .filteredOn(r -> r.name().equals("지영"))
+                        .extracting(MemberReaction::reaction)
+                        .containsExactly(ReactionLabel.of(PlaceReactionType.NOPE));
+
+                // 철수가 ABSTAIN -> WANT로 변경하면 2:1 과반수가 되어 canConfirm이 true가 된다
+                PlaceDetailResponse afterWant = press(chulsu, placeId, PlaceReactionType.WANT);
+                assertThat(afterWant.abstainCount()).isZero();
+                assertThat(afterWant.agreeCount()).isEqualTo(2);
+                assertThat(afterWant.canConfirm()).isTrue();
+
+                // 지영이 반응을 취소하면 반응 행이 삭제된다
+                PlaceDetailResponse afterCancel = cancel(jiyoung, placeId);
+                assertThat(afterCancel.reactions())
+                        .filteredOn(r -> r.name().equals("지영"))
+                        .extracting(MemberReaction::reaction)
+                        .containsExactly((ReactionLabel) null);
+
+                // 보드 응답도 abstainCount, deadlineProcessedAt, canConfirm을 반영한다
+                PlaceBoardResponse board = getBoard(minsu);
+                PlaceCandidateItem card = board.candidates().getFirst();
+                assertThat(card.abstainCount()).isZero();
+                assertThat(card.deadlineProcessedAt()).isNotNull();
+                assertThat(card.canConfirm()).isTrue();
+            }
         }
 
         @Nested
         class Exception {
+
+            @Test
+            @DisplayName("사용자가 ABSTAIN 반응을 직접 보내면 400 INVALID_PLACE_REACTION으로 막는다")
+            void rejectsAbstainReactionFromUser() {
+                Room room = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3));
+                RoomMember minsu = saveMember(room, "민수");
+                RoomMember jiyoung = saveMember(room, "지영");
+                long placeId = register(minsu, "place-1").placeId();
+
+                assertThatThrownBy(() -> press(jiyoung, placeId, PlaceReactionType.ABSTAIN))
+                        .isInstanceOfSatisfying(
+                                BusinessException.class,
+                                e ->
+                                        assertThat(e.getErrorCode())
+                                                .isEqualTo(PlaceErrorCode.INVALID_PLACE_REACTION));
+            }
 
             @Test
             @DisplayName("확정된 장소에는 누를 수도 취소할 수도 없다 (PLACE_ALREADY_CONFIRMED)")
@@ -1033,10 +1118,92 @@ class PlaceCandidateServiceTest {
 
                 assertThat(pressConfirm(minsu, placeId).confirmedAt()).isNotNull();
             }
+
+            @Test
+            @DisplayName("기한 처리 후 미응답을 제외한 응답자의 과반수 초과가 가고 싶어요면 확정된다")
+            void confirmsByStrictMajorityAfterDeadlineProcessed() {
+                Room room = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3));
+                RoomMember minsu = saveMember(room, "민수");
+                RoomMember jiyoung = saveMember(room, "지영");
+                RoomMember chulsu = saveMember(room, "철수");
+                saveMember(room, "영희");
+                saveMember(room, "동현");
+                long placeId = register(minsu, "place-1").placeId();
+                react(jiyoung, placeId, PlaceReactionType.WANT);
+                react(chulsu, placeId, PlaceReactionType.NOPE);
+                expireAndProcessDeadline(room, placeId);
+
+                // WANT 2, NOPE 1, ABSTAIN 2 -> 응답자 3명 중 2명(과반수 초과)
+                PlaceConfirmResponse response = pressConfirm(minsu, placeId);
+
+                assertThat(response.confirmedAt()).isNotNull();
+                PlaceDetailResponse detail =
+                        placeCandidateService.getDetail(
+                                room.getId(), placeId, minsu.getUser().getId());
+                assertThat(detail.canConfirm()).isFalse();
+                assertThat(detail.abstainCount()).isEqualTo(2);
+            }
         }
 
         @Nested
         class Exception {
+
+            @Test
+            @DisplayName("기한 처리 후 응답이 동점이거나 과반수 미만이면 MAJORITY_NOT_REACHED와 응답 수를 돌려준다")
+            void rejectsTieAndMinorityAfterDeadlineProcessed() {
+                Room room = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3));
+                RoomMember minsu = saveMember(room, "민수");
+                RoomMember jiyoung = saveMember(room, "지영");
+                RoomMember chulsu = saveMember(room, "철수");
+                long placeId = register(minsu, "place-1").placeId();
+                react(jiyoung, placeId, PlaceReactionType.NOPE);
+                expireAndProcessDeadline(room, placeId);
+
+                // WANT 1, NOPE 1, ABSTAIN 1 -> 동점(1/2)
+                assertThatThrownBy(() -> pressConfirm(minsu, placeId))
+                        .isInstanceOfSatisfying(
+                                BusinessException.class,
+                                e -> {
+                                    assertThat(e.getErrorCode())
+                                            .isEqualTo(PlaceErrorCode.MAJORITY_NOT_REACHED);
+                                    assertThat(e.getData())
+                                            .isEqualTo(new MajorityNotReachedData(1, 2));
+                                });
+
+                // 철수가 NOPE로 늦게 응답 -> 소수(1/3)
+                press(chulsu, placeId, PlaceReactionType.NOPE);
+                assertThatThrownBy(() -> pressConfirm(minsu, placeId))
+                        .isInstanceOfSatisfying(
+                                BusinessException.class,
+                                e -> {
+                                    assertThat(e.getErrorCode())
+                                            .isEqualTo(PlaceErrorCode.MAJORITY_NOT_REACHED);
+                                    assertThat(e.getData())
+                                            .isEqualTo(new MajorityNotReachedData(1, 3));
+                                });
+            }
+
+            @Test
+            @DisplayName("기한 처리 후 실제 응답자가 0명이면 MAJORITY_NOT_REACHED(0, 0)으로 막는다")
+            void rejectsZeroRespondersAfterDeadlineProcessed() {
+                Room room = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3));
+                RoomMember minsu = saveMember(room, "민수");
+                saveMember(room, "지영");
+                long placeId = register(minsu, "place-1").placeId();
+                placeCandidateService.cancelReaction(
+                        room.getId(), placeId, minsu.getUser().getId());
+                expireAndProcessDeadline(room, placeId);
+
+                assertThatThrownBy(() -> pressConfirm(minsu, placeId))
+                        .isInstanceOfSatisfying(
+                                BusinessException.class,
+                                e -> {
+                                    assertThat(e.getErrorCode())
+                                            .isEqualTo(PlaceErrorCode.MAJORITY_NOT_REACHED);
+                                    assertThat(e.getData())
+                                            .isEqualTo(new MajorityNotReachedData(0, 0));
+                                });
+            }
 
             @Test
             @DisplayName("아직 안 누른 사람이 있으면 NOT_FULLY_AGREED와 누른 수·인원을 주고 확정하지 않는다")
@@ -1793,6 +1960,14 @@ class PlaceCandidateServiceTest {
     private void leave(RoomMember member) {
         jdbcTemplate.update(
                 "UPDATE plan_room_member SET left_at = NOW(6) WHERE id = ?", member.getId());
+    }
+
+    private void expireAndProcessDeadline(Room room, long placeId) {
+        jdbcTemplate.update(
+                "UPDATE place_candidate SET voting_deadline_at = ? WHERE id = ?",
+                LocalDateTime.now(clock).minusMinutes(5),
+                placeId);
+        placeDeadlineService.processRoomDeadlines(room.getId());
     }
 
     private GooglePlace googlePlace(String googlePlaceId) {

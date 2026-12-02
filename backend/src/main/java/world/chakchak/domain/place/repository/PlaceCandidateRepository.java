@@ -1,6 +1,7 @@
 package world.chakchak.domain.place.repository;
 
 import jakarta.persistence.LockModeType;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -11,6 +12,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import world.chakchak.domain.place.entity.PlaceCandidate;
 import world.chakchak.domain.room.entity.Room;
+import world.chakchak.domain.room.entity.RoomStatus;
+import world.chakchak.domain.room.entity.RoomType;
 
 public interface PlaceCandidateRepository extends JpaRepository<PlaceCandidate, Long> {
 
@@ -52,4 +55,36 @@ public interface PlaceCandidateRepository extends JpaRepository<PlaceCandidate, 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select candidate from PlaceCandidate candidate where candidate.id = :id")
     Optional<PlaceCandidate> findByIdForUpdate(@Param("id") Long id);
+
+    /** 투표 기한이 지났는데 아직 미확정·미처리인 후보가 있는 조율 PLANNING 방 목록 (스케줄러 읽기 전용 조회) */
+    @Query(
+            """
+            select distinct candidate.room.id
+            from PlaceCandidate candidate
+            where candidate.room.roomType = :roomType
+              and candidate.room.status = :status
+              and candidate.confirmedAt is null
+              and candidate.deadlineProcessedAt is null
+              and candidate.votingDeadlineAt is not null
+              and candidate.votingDeadlineAt <= :now
+            """)
+    List<Long> findRoomIdsWithDueVotingDeadlines(
+            @Param("roomType") RoomType roomType,
+            @Param("status") RoomStatus status,
+            @Param("now") LocalDateTime now);
+
+    /** 방 잠금 안에서 기한이 지난 미확정·미처리 후보를 다시 조회한다 */
+    @Query(
+            """
+            select candidate
+            from PlaceCandidate candidate
+            where candidate.room.id = :roomId
+              and candidate.confirmedAt is null
+              and candidate.deadlineProcessedAt is null
+              and candidate.votingDeadlineAt is not null
+              and candidate.votingDeadlineAt <= :now
+            order by candidate.votingDeadlineAt asc, candidate.id asc
+            """)
+    List<PlaceCandidate> findDueVotingDeadlinesByRoomId(
+            @Param("roomId") Long roomId, @Param("now") LocalDateTime now);
 }
