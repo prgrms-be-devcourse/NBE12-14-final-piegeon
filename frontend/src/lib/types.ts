@@ -229,8 +229,8 @@ export interface PlaceSearchItem {
   address: string;
   placeType: string | null;
   /** Google 장소 종류의 한국어 이름 (예: 역사적 명소, 시장) */
-  placeTypeLabel?: string | null;
-  googleMapsUrl?: string | null;
+  placeTypeLabel: string | null;
+  googleMapsUrl: string | null;
   alreadyRegistered: boolean;
 }
 

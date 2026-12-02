@@ -51,10 +51,7 @@ import world.chakchak.domain.schedule.service.ScheduleDayService;
 import world.chakchak.global.error.BusinessException;
 import world.chakchak.global.error.CommonErrorCode;
 
-/**
- * 장소 후보 기능. (P-02 등록, P-03 칸반 보드, P-04, P-05 반응, P-06 확정, P-07 삭제, P-08, P-09 장소 코멘트, P-10 상세, P-11
- * 사진)
- */
+/** 장소 후보 기능. (P-02 등록, P-03 칸반 보드, P-04, P-05 반응, P-06 확정, P-07 삭제, P-08, P-09 장소 코멘트, P-10 상세) */
 @Service
 @RequiredArgsConstructor
 public class PlaceCandidateService {

@@ -30,7 +30,7 @@ import world.chakchak.global.ratelimit.RateLimitKey;
 import world.chakchak.global.response.ApiResponse;
 import world.chakchak.global.security.LoginUser;
 
-@Tag(name = "장소 후보", description = "장소 후보 등록·칸반 보드 (P-01~P-11)")
+@Tag(name = "장소 후보", description = "장소 후보 등록·칸반 보드 (P-01~P-10)")
 @RestController
 @RequestMapping("/api/rooms/{roomId}/place-candidates")
 @RequiredArgsConstructor

@@ -538,7 +538,6 @@ textarea.memo-input { min-height: 4.5em; max-height: 16em; }
 .panel .p-top { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px 0; }
 .panel .p-body { padding: 16px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; }
 .panel .p-foot { padding: 12px 18px 16px; border-top: 1px solid var(--line); display: flex; gap: 8px; }
-.photo { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 14px; background: var(--sunk); display: block; }
 .cmt { display: flex; gap: 10px; align-items: flex-start; }
 .cmt .bub { background: var(--bg); border-radius: 14px; padding: 10px 12px; flex: 1; min-width: 0; font-size: 14px; }
 .cmt .bub .h { display: flex; gap: 8px; align-items: baseline; font-size: 13px; color: var(--ink-2); }
@@ -1128,4 +1127,4 @@ dialog.confirm[open] { animation: cf-pop 0.18s ease-out; }
 }
 
 /* 회색 바탕을 없앤 칸들의 경계. 선택자 무게가 0이라 고른 상태·끌기 중 테두리가 이긴다 */
-:where(.split-art, .tile, .chip, .opt, .col, .cmt .bub, .tl-card, .pool, .land-tile, .land-opt, .cf-day, .type-chosen, .photo) { box-shadow: inset 0 0 0 1px var(--line); }
+:where(.split-art, .tile, .chip, .opt, .col, .cmt .bub, .tl-card, .pool, .land-tile, .land-opt, .cf-day, .type-chosen) { box-shadow: inset 0 0 0 1px var(--line); }

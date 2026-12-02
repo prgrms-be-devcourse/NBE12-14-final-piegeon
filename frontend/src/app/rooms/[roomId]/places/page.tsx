@@ -429,7 +429,7 @@ function PlaceSearch({
                     target="_blank"
                     rel="noopener noreferrer"
                     className="btn btn-ghost btn-sm place-map-link"
-                    aria-label={`${p.name} Google 지도에서 사진과 리뷰 보기`}
+                    aria-label={`지도에서 보기, ${p.name}`}
                   >
                     지도에서 보기
                     <ExternalIcon />
@@ -533,7 +533,7 @@ function PlacePanel({
           <p className="small muted">{item.suggestedBy.name}님이 올렸어요</p>
         </div>
         {d?.googleMapsUrl && (
-          <a href={d.googleMapsUrl} target="_blank" rel="noopener noreferrer" className="place-map-card" aria-label={`${item.name} Google 지도에서 사진과 리뷰 보기`}>
+          <a href={d.googleMapsUrl} target="_blank" rel="noopener noreferrer" className="place-map-card">
             <PinIcon />
             <span className="grow">Google 지도에서 사진·리뷰 보기</span>
             <ExternalIcon />

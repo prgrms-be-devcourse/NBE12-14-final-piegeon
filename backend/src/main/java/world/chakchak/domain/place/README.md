@@ -14,7 +14,6 @@ Google Places로 장소를 검색하고, 방에 후보로 올리고, 멤버들�
 | DELETE | `/api/rooms/{roomId}/place-candidates/{placeId}/reaction` | 반응 지우기 |
 | POST | `/api/rooms/{roomId}/place-candidates/{placeId}/confirm` | 확정 |
 | DELETE | `/api/rooms/{roomId}/place-candidates/{placeId}` | 후보 삭제 (조율 방은 확정 전만, 그 밖의 방은 일정에 없는 곳만) |
-| GET | `/api/rooms/{roomId}/place-candidates/{placeId}/photo` | 장소 사진 (Google 사진 주소로 302) |
 | GET | `/api/rooms/{roomId}/place-candidates/{placeId}/comments` | 장소 코멘트 목록 |
 | POST | `/api/rooms/{roomId}/place-candidates/{placeId}/comments` | 장소 코멘트 작성 |
 
@@ -25,7 +24,7 @@ Google Places로 장소를 검색하고, 방에 후보로 올리고, 멤버들�
 | [`PlaceCandidate`](entity/PlaceCandidate.java) | 방에 올라온 후보. `confirmedAt`이 있으면 확정된 장소다 |
 | [`PlaceReaction`](entity/PlaceReaction.java) | 멤버 한 명의 반응. 멤버당 후보 하나에 1개 |
 | [`PlaceStage`](dto/PlaceStage.java) | 칸 계산. DB에 저장하지 않는다 |
-| [`PlaceCandidateService`](service/PlaceCandidateService.java) | 등록, 보드, 반응, 확정, 삭제, 사진, 코멘트 |
+| [`PlaceCandidateService`](service/PlaceCandidateService.java) | 등록, 보드, 반응, 확정, 삭제, 코멘트 |
 | [`PlaceSearchService`](service/PlaceSearchService.java) | 검색 |
 | [`PlaceSearchClient`](service/PlaceSearchClient.java) | 외부 검색 창구 인터페이스. 구현은 [`infra/google`](../../infra/README.md)에 있다 |
 | [`ActivePlaceFilter`](service/ActivePlaceFilter.java) | room의 비접속 요약에서 그 사이 지워진 장소를 빼 준다 |
