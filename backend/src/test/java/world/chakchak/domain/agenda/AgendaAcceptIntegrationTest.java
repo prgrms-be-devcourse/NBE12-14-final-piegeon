@@ -298,6 +298,30 @@ class AgendaAcceptIntegrationTest {
             }
 
             @Test
+            @DisplayName(
+                    "미결 회차에서 같은 표를 낸 지은이 방을 나갔으면 그 표를 빼서 과반이 안 되므로 409 AGENDA_NOT_ACCEPTABLE이다")
+            void excludesVotesOfLeftMembers() throws Exception {
+                Room room = roomIn(RoomStatus.SURVEYING);
+                AgendaItem budget = votingAgenda(room, AgendaSubject.BUDGET, "예산을 정해주세요");
+                AgendaOption low = budgetOptions(budget);
+                vote(budget, low, minsuMember);
+                vote(budget, low, jieunMember);
+                budget.expire();
+                agendaItemRepository.save(budget);
+                // 미결 회차의 표는 기록으로 남고, 퇴장은 투표 중인 안건만 정리하므로 지은의 표가 그대로 있다
+                jdbcTemplate.update(
+                        "update plan_room_member set left_at = ? where id = ?",
+                        LocalDateTime.now(clock),
+                        jieunMember.getId());
+
+                HttpResponse<String> response = accept(room, budget);
+
+                assertThat(response.statusCode()).isEqualTo(409);
+                assertThat(response.body()).contains("\"code\":\"AGENDA_NOT_ACCEPTABLE\"");
+                assertThat(statusOf(budget)).isEqualTo(AgendaStatus.EXPIRED);
+            }
+
+            @Test
             @DisplayName("이미 다음 회차가 열린 회차는 409 AGENDA_ALREADY_REOPENED와 새 회차 id로 응답한다")
             void rejectsAlreadyReopened() throws Exception {
                 Room room = roomIn(RoomStatus.SURVEYING);
