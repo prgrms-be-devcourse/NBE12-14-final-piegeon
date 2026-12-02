@@ -221,6 +221,7 @@ export default function NewRoomPage() {
             ]
           : []),
         "수정 불가 안내: 방을 만든 뒤에는 방 이름, 여행지, 날짜, 방 종류를 변경할 수 없어요.",
+        "인원 제한 안내: 방 최대 인원은 10명까지예요."
       ],
       confirmLabel: "확인",
       cancelLabel: "취소",
