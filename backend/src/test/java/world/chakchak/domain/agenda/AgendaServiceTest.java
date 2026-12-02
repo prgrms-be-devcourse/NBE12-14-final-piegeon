@@ -177,6 +177,13 @@ class AgendaServiceTest {
     @Nested
     class Read {
 
+        // 목록과 상세는 지금 확정할 수 있는 선지(acceptableOptionId)를 구하려고 지금 시각을 읽는다. 코멘트 조회는 읽지 않는다
+        @BeforeEach
+        void givenNow() {
+            lenient().when(clock.instant()).thenReturn(NOW.atZone(SEOUL).toInstant());
+            lenient().when(clock.getZone()).thenReturn(SEOUL);
+        }
+
         @Nested
         class Success {
 

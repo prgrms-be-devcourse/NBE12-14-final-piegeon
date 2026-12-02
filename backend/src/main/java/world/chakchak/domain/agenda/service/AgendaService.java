@@ -95,11 +95,19 @@ public class AgendaService {
                         .collect(Collectors.groupingBy(v -> v.getAgendaItem().getId()));
 
         Map<Long, OptionRef> resolvedOptions = resolvedOptions(agendas);
+        // 방의 안건을 모두 읽었으므로 같은 주제(자유 안건은 제목까지)의 최신 회차를 따로 조회하지 않고 여기서 구한다
+        Map<List<Object>, Integer> latestRounds =
+                agendas.stream()
+                        .collect(
+                                Collectors.toMap(
+                                        AgendaService::roundKey, AgendaItem::getRound, Math::max));
+        LocalDateTime now = LocalDateTime.now(clock);
 
         List<AgendaListResponse.Item> summaries =
                 agendas.stream()
                         .map(a -> {
                             List<Vote> votes = votesByAgenda.getOrDefault(a.getId(), List.of());
+                            boolean latestRound = latestRounds.get(roundKey(a)) == a.getRound();
                             return AgendaListResponse.Item.of(
                                     a,
                                     votes.size(),
@@ -108,7 +116,8 @@ public class AgendaService {
                                     // Map.of()는 get(null)에서 NPE를 던지므로 결정되지 않은 안건은 먼저 거른다
                                     a.getResolvedOptionId() == null
                                             ? null
-                                            : resolvedOptions.get(a.getResolvedOptionId()));
+                                            : resolvedOptions.get(a.getResolvedOptionId()),
+                                    acceptableOptionId(a, votes, latestRound, now));
                         })
                         .toList();
         return new AgendaListResponse(summaries);
@@ -363,9 +372,7 @@ public class AgendaService {
 
     // 미결로 끝난 회차에는 나간 멤버의 표가 남아 있다. 떠난 사람의 표로 결과를 정하지 않는다
     private List<Vote> activeMemberVotes(AgendaItem agenda) {
-        return voteRepository.findAllByAgendaItemId(agenda.getId()).stream()
-                .filter(vote -> vote.getMember().getLeftAt() == null)
-                .toList();
+        return withoutLeftMembers(voteRepository.findAllByAgendaItemId(agenda.getId()));
     }
 
     /**
@@ -547,7 +554,58 @@ public class AgendaService {
                         .toList();
 
         return AgendaDetailResponse.of(
-                agenda, votes.size(), agenda.isEligible(me), myOptionId(votes, me), results);
+                agenda,
+                votes.size(),
+                agenda.isEligible(me),
+                myOptionId(votes, me),
+                acceptableOptionId(agenda, votes),
+                results);
+    }
+
+    // 같은 주제의 회차를 묶는 키. 자유 안건은 subject가 모두 CUSTOM이라 제목까지 본다
+    private static List<Object> roundKey(AgendaItem agenda) {
+        return List.of(agenda.getSubject(), agenda.getTitle());
+    }
+
+    // 상세 하나만 볼 때는 최신 회차인지 조회해서 판단한다. 결정됐거나 최종 확정이면 확정할 일이 없어 조회하지 않는다
+    private Long acceptableOptionId(AgendaItem agenda, List<Vote> votes) {
+        if (agenda.getStatus() == AgendaStatus.RESOLVED || !agenda.getSubject().isReopenable()) {
+            return null;
+        }
+        return acceptableOptionId(agenda, votes, isLatestRound(agenda), LocalDateTime.now(clock));
+    }
+
+    /** 지금 이 안건을 미투표자를 뺀 만장일치로 확정(V-10)할 수 있으면 그 선지 id. 프론트가 확정 버튼을 켜고 끄는 데 쓴다. */
+    private static Long acceptableOptionId(
+            AgendaItem agenda, List<Vote> votes, boolean latestRound, LocalDateTime now) {
+        if (!latestRound
+                || !AgendaItem.canOpenAt(agenda.getRoom(), now)
+                || !roundsChangeableIn(agenda.getRoom().getStatus(), agenda.getSubject())) {
+            return null;
+        }
+        return agenda.majorityAgreedOption(withoutLeftMembers(votes))
+                .map(AgendaOption::getId)
+                .orElse(null);
+    }
+
+    private boolean isLatestRound(AgendaItem agenda) {
+        return agendaItemRepository
+                .findTopByRoomIdAndSubjectAndTitleOrderByRoundDesc(
+                        agenda.getRoom().getId(), agenda.getSubject(), agenda.getTitle())
+                .map(latest -> latest.getId().equals(agenda.getId()))
+                .orElse(true);
+    }
+
+    // 명세 2-1: 설문 안건의 회차는 설문 조율 구간(SURVEYING)에서만, 자유 안건은 SURVEYING·PLANNING에서 다룬다 (V-04, V-10)
+    private static boolean roundsChangeableIn(RoomStatus roomStatus, AgendaSubject subject) {
+        if (subject == AgendaSubject.CUSTOM) {
+            return roomStatus == RoomStatus.SURVEYING || roomStatus == RoomStatus.PLANNING;
+        }
+        return subject.isSurvey() && roomStatus == RoomStatus.SURVEYING;
+    }
+
+    private static List<Vote> withoutLeftMembers(List<Vote> votes) {
+        return votes.stream().filter(vote -> vote.getMember().getLeftAt() == null).toList();
     }
 
     private static OptionResult toOptionResult(AgendaOption option, List<MemberRef> voters) {
@@ -748,6 +806,56 @@ public class AgendaService {
         agendaChangePublisher.opened(me, next);
 
         return toDetail(next, me);
+    }
+
+    /**
+     * 미투표자를 빼면 만장일치인 안건을 그 선지로 확정한다 (V-10). 자격자 과반이 투표했고 그 표가 모두 같을 때만 확정할 수 있다. 확정하지 않고 다음
+     * 회차(V-04)를 열어 계속 정할 수도 있다.
+     *
+     * <p>투표 중(VOTING)이면 마감을 기다리지 않고, 마감으로 미결(EXPIRED)이 된 회차도 다음 회차가 열리기 전이면 확정할 수 있다. 활동 멤버 누구나 누를
+     * 수 있고, 다음 회차 열기와 동시에 눌러도 방 잠금으로 한 쪽만 처리된다. 설문 안건 세 개가 모두 결정되면 방이 PLANNING으로 넘어간다 (5-2).
+     */
+    @Transactional
+    public AgendaDetailResponse acceptMajority(Long roomId, Long agendaId, Long userId) {
+        Room room = roomService.getForUpdate(roomId);
+        LocalDateTime now = LocalDateTime.now(clock);
+        RoomMember me = roomMemberService.getActiveMember(roomId, userId);
+
+        AgendaItem agenda = getAgendaInRoom(roomId, agendaId);
+        // 최종 확정은 반대 즉시 반려, 미투표 시 PLANNING 복귀 규칙을 따른다
+        if (!agenda.getSubject().isReopenable()) {
+            throw new BusinessException(AgendaErrorCode.AGENDA_NOT_ACCEPTABLE);
+        }
+        if (!roundsChangeableIn(room.getStatus(), agenda.getSubject())) {
+            throw new BusinessException(CommonErrorCode.INVALID_STATUS);
+        }
+        if (agenda.getStatus() == AgendaStatus.RESOLVED) {
+            throw new BusinessException(AgendaErrorCode.AGENDA_CLOSED);
+        }
+        // D-DAY부터는 설문 안건을 최종 집계(13-3)가 정하고, 자유 안건은 더 다루지 않는다
+        if (!AgendaItem.canOpenAt(room, now)) {
+            throw new BusinessException(AgendaErrorCode.AGENDA_DEADLINE_PASSED);
+        }
+        AgendaItem latest =
+                agendaItemRepository
+                        .findTopByRoomIdAndSubjectAndTitleOrderByRoundDesc(
+                                roomId, agenda.getSubject(), agenda.getTitle())
+                        .orElse(agenda);
+        if (!latest.getId().equals(agenda.getId())) {
+            throw new BusinessException(
+                    AgendaErrorCode.AGENDA_ALREADY_REOPENED, Map.of("agendaId", latest.getId()));
+        }
+        AgendaOption option =
+                agenda.majorityAgreedOption(activeMemberVotes(agenda))
+                        .orElseThrow(
+                                () -> new BusinessException(AgendaErrorCode.AGENDA_NOT_ACCEPTABLE));
+
+        agenda.resolveByMajority(option, now);
+        applyResolved(room, me, agenda, option, now);
+        AgendaDetailResponse detail = toDetail(agenda, me);
+        // 이 안건 카드를 보던 다른 멤버의 화면이 다시 불러와 확정 버튼이 사라진다
+        agendaChangePublisher.voteUpdated(roomId, detail);
+        return detail;
     }
 
     private List<AgendaOption> nextRoundOptions(Long roomId, AgendaItem previous, AgendaItem next) {
