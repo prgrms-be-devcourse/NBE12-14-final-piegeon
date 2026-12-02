@@ -38,6 +38,10 @@ class PlaceCandidateTest {
                     room, User.create("tester@example.com", "테스터", "hashed-password"), CLOCK);
 
     private PlaceCandidate newCandidate() {
+        return newCandidateWithDeadline(null);
+    }
+
+    private PlaceCandidate newCandidateWithDeadline(LocalDateTime votingDeadlineAt) {
         return PlaceCandidate.create(
                 room,
                 "place-1",
@@ -46,7 +50,8 @@ class PlaceCandidateTest {
                 "서울특별시 종로구 창경궁로 88",
                 "https://maps.google.com/?cid=1",
                 "places/place-1/photos/p1",
-                member);
+                member,
+                votingDeadlineAt);
     }
 
     @Nested
@@ -229,6 +234,102 @@ class PlaceCandidateTest {
     }
 
     @Nested
+    class ExtendVotingDeadlineBy {
+
+        private final LocalDateTime departureStart = LocalDateTime.of(2027, 7, 1, 0, 0);
+
+        @Nested
+        class Success {
+
+            @Test
+            @DisplayName("REVIEWING에 2일 머물렀으면 3일 남았던 후보의 기한이 2일 뒤로 밀려 남은 3일이 그대로 보존된다")
+            void preservesRemainingTimeByExtendingByReviewingDuration() {
+                LocalDateTime reviewingStartedAt = departureStart.minusDays(10);
+                LocalDateTime originalDeadline = reviewingStartedAt.plusDays(3);
+                PlaceCandidate candidate = newCandidateWithDeadline(originalDeadline);
+
+                candidate.extendVotingDeadlineBy(Duration.ofDays(2));
+
+                LocalDateTime returnedAt = reviewingStartedAt.plusDays(2);
+                assertThat(candidate.getVotingDeadlineAt()).isEqualTo(originalDeadline.plusDays(2));
+                assertThat(Duration.between(returnedAt, candidate.getVotingDeadlineAt()))
+                        .isEqualTo(Duration.ofDays(3));
+            }
+
+            @Test
+            @DisplayName("REVIEWING 중 기한이 지나버린 후보도 REVIEWING 기간만큼 연장되어 복귀 직후 만료되지 않는다")
+            void extendsCandidateWhoseDeadlinePassedDuringReviewing() {
+                LocalDateTime reviewingStartedAt = departureStart.minusDays(10);
+                LocalDateTime originalDeadline = reviewingStartedAt.plusDays(1);
+                PlaceCandidate candidate = newCandidateWithDeadline(originalDeadline);
+
+                candidate.extendVotingDeadlineBy(Duration.ofDays(3));
+
+                LocalDateTime returnedAt = reviewingStartedAt.plusDays(3);
+                assertThat(candidate.getVotingDeadlineAt()).isEqualTo(returnedAt.plusDays(1));
+                assertThat(candidate.getVotingDeadlineAt()).isAfter(returnedAt);
+            }
+
+            @Test
+            @DisplayName("연장된 기한이 출발 시각을 넘으면 출발 시각(여행 시작일 00:00)으로 제한된다")
+            void capsExtendedDeadlineAtDepartureStart() {
+                LocalDateTime originalDeadline = departureStart.minusDays(1);
+                PlaceCandidate candidate = newCandidateWithDeadline(originalDeadline);
+
+                candidate.extendVotingDeadlineBy(Duration.ofDays(3));
+
+                assertThat(candidate.getVotingDeadlineAt()).isEqualTo(departureStart);
+            }
+        }
+
+        @Nested
+        class Failure {
+
+            @Test
+            @DisplayName("이미 확정됐거나 미응답 처리됐거나 기한이 없는 후보는 연장하지 않는다")
+            void ignoresConfirmedProcessedAndNullDeadlineCandidates() {
+                LocalDateTime originalDeadline = departureStart.minusDays(5);
+
+                PlaceCandidate confirmed = newCandidateWithDeadline(originalDeadline);
+                confirmed.confirm(CLOCK);
+                confirmed.extendVotingDeadlineBy(Duration.ofDays(2));
+                assertThat(confirmed.getVotingDeadlineAt()).isEqualTo(originalDeadline);
+
+                PlaceCandidate processed = newCandidateWithDeadline(originalDeadline);
+                processed.markDeadlineProcessed(NOW);
+                processed.extendVotingDeadlineBy(Duration.ofDays(2));
+                assertThat(processed.getVotingDeadlineAt()).isEqualTo(originalDeadline);
+
+                PlaceCandidate noDeadline = newCandidateWithDeadline(null);
+                noDeadline.extendVotingDeadlineBy(Duration.ofDays(2));
+                assertThat(noDeadline.getVotingDeadlineAt()).isNull();
+            }
+
+            @Test
+            @DisplayName("연장 기간이 0 이하이거나 null이거나 기존 기한이 이미 출발 시각 이상이면 기존 기한을 줄이지 않는다")
+            void doesNotShortenOrChangeOnNonPositiveDuration() {
+                LocalDateTime originalDeadline = departureStart.minusDays(5);
+                PlaceCandidate candidate = newCandidateWithDeadline(originalDeadline);
+
+                candidate.extendVotingDeadlineBy(null);
+                candidate.extendVotingDeadlineBy(Duration.ZERO);
+                candidate.extendVotingDeadlineBy(Duration.ofHours(-1));
+                assertThat(candidate.getVotingDeadlineAt()).isEqualTo(originalDeadline);
+
+                PlaceCandidate alreadyAtDeparture = newCandidateWithDeadline(departureStart);
+                alreadyAtDeparture.extendVotingDeadlineBy(Duration.ofDays(2));
+                assertThat(alreadyAtDeparture.getVotingDeadlineAt()).isEqualTo(departureStart);
+
+                PlaceCandidate pastDeparture =
+                        newCandidateWithDeadline(departureStart.plusHours(3));
+                pastDeparture.extendVotingDeadlineBy(Duration.ofDays(2));
+                assertThat(pastDeparture.getVotingDeadlineAt())
+                        .isEqualTo(departureStart.plusHours(3));
+            }
+        }
+    }
+
+    @Nested
     class CanConfirm {
 
         @Nested
@@ -244,14 +345,23 @@ class PlaceCandidateTest {
             }
 
             @Test
-            @DisplayName("기한 처리 후에는 미응답을 제외한 응답자의 과반수 초과가 가고 싶어요면 확정할 수 있다")
-            void requiresStrictMajorityOfRespondersAfterDeadlineProcessed() {
+            @DisplayName("기한 처리 후에는 최소 2명 이상 응답하고 응답자의 과반수 초과가 가고 싶어요면 확정할 수 있다")
+            void requiresMinTwoRespondersAndStrictMajorityAfterDeadlineProcessed() {
                 PlaceCandidate candidate = newCandidate();
                 candidate.markDeadlineProcessed(NOW);
 
-                assertThat(candidate.canConfirm(1, 0, 4)).isTrue();
+                assertThat(candidate.canConfirm(2, 0, 4)).isTrue();
                 assertThat(candidate.canConfirm(2, 1, 5)).isTrue();
                 assertThat(candidate.canConfirm(3, 1, 4)).isTrue();
+            }
+
+            @Test
+            @DisplayName("1인 방은 예외로 기한 처리 후에도 1명 응답(가고 싶어요)만으로 확정할 수 있다")
+            void allowsSingleResponderInSoloRoomAfterDeadlineProcessed() {
+                PlaceCandidate candidate = newCandidate();
+                candidate.markDeadlineProcessed(NOW);
+
+                assertThat(candidate.canConfirm(1, 0, 1)).isTrue();
             }
         }
 
@@ -281,16 +391,29 @@ class PlaceCandidateTest {
             }
 
             @Test
-            @DisplayName("기한 처리 후에는 응답자가 없거나 동점이거나 반대가 더 많으면 확정할 수 없다")
-            void falseAfterDeadlineOnZeroTieOrMinority() {
+            @DisplayName("2명 이상 방에서는 기한 처리 후 제안자 혼자(1명)만 응답했거나 응답자가 없으면 확정할 수 없다")
+            void falseAfterDeadlineWhenBelowMinimumResponders() {
                 PlaceCandidate candidate = newCandidate();
                 candidate.markDeadlineProcessed(NOW);
 
+                assertThat(candidate.canConfirm(1, 0, 4)).isFalse();
+                assertThat(candidate.canConfirm(1, 0, 2)).isFalse();
                 assertThat(candidate.canConfirm(0, 0, 4)).isFalse();
+                assertThat(candidate.canConfirm(0, 0, 1)).isFalse();
+                assertThat(candidate.canConfirm(2, 0, 0)).isFalse();
+            }
+
+            @Test
+            @DisplayName("기한 처리 후에는 최소 응답자 수를 채워도 동점이거나 반대가 더 많으면 확정할 수 없다")
+            void falseAfterDeadlineOnTieOrMinority() {
+                PlaceCandidate candidate = newCandidate();
+                candidate.markDeadlineProcessed(NOW);
+
                 assertThat(candidate.canConfirm(1, 1, 4)).isFalse();
                 assertThat(candidate.canConfirm(2, 2, 4)).isFalse();
                 assertThat(candidate.canConfirm(1, 2, 4)).isFalse();
-                assertThat(candidate.canConfirm(0, 1, 4)).isFalse();
+                assertThat(candidate.canConfirm(0, 2, 4)).isFalse();
+                assertThat(candidate.canConfirm(0, 1, 1)).isFalse();
             }
         }
     }

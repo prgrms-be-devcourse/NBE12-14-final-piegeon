@@ -1,6 +1,7 @@
 package world.chakchak.domain.place.service;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -8,6 +9,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import world.chakchak.domain.changelog.entity.ActionStatus;
 import world.chakchak.domain.changelog.entity.EntityType;
@@ -94,6 +96,30 @@ public class PlaceDeadlineService {
                     EventKind.PLACE_DEADLINE_PROCESSED,
                     ActionStatus.UPDATE,
                     candidate.getName() + ": 투표 기한이 지나 미응답 처리됐어요");
+        }
+    }
+
+    /**
+     * 최종 확정 투표(REVIEWING)에서 일정 조율(PLANNING)로 돌아온 조율 방의 미확정·미처리 장소 후보 기한을 REVIEWING에 머문 시간만큼 연장한다.
+     *
+     * <p>호출자가 방 잠금({@code RoomService.getForUpdate})을 잡은 트랜잭션 안에서 방 상태를 PLANNING으로 되돌린 뒤 같은 트랜잭션으로
+     * 부른다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void extendDeadlinesForReviewing(
+            Room lockedRoom, LocalDateTime reviewingStartedAt, LocalDateTime now) {
+        if (!lockedRoom.isCoordinated() || reviewingStartedAt == null || now == null) {
+            return;
+        }
+        Duration reviewingDuration = Duration.between(reviewingStartedAt, now);
+        if (!reviewingDuration.isPositive()) {
+            return;
+        }
+        List<PlaceCandidate> candidates =
+                placeCandidateRepository.findUnprocessedWithVotingDeadlineByRoomId(
+                        lockedRoom.getId());
+        for (PlaceCandidate candidate : candidates) {
+            candidate.extendVotingDeadlineBy(reviewingDuration);
         }
     }
 }

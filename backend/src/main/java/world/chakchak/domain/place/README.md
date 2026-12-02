@@ -1,6 +1,6 @@
 # place — 장소 검색과 후보 보드
 
-Google Places로 장소를 검색하고, 방에 후보로 올리고, 멤버들이 "가고 싶어요"와 "별로예요"로 반응하게 한다. 후보는 반응 수에 따라 칸반 보드의 칸으로 나뉜다. 조율 방 후보에는 출발일까지 남은 시간에 따른 동적 투표 기한이 붙고, 기한 전에는 전원 동의, 기한이 지나 미응답(`ABSTAIN`) 처리된 뒤에는 미응답을 제외한 실제 응답자 과반수 초과로 확정할 수 있다. 확정된 장소만 일정에 놓을 수 있다. 조율 방이 아닌 방(자유 방)에서는 올리는 순간 확정된다(ADR 0002).
+Google Places로 장소를 검색하고, 방에 후보로 올리고, 멤버들이 "가고 싶어요"와 "별로예요"로 반응하게 한다. 후보는 반응 수에 따라 칸반 보드의 칸으로 나뉜다. 조율 방 후보에는 출발일까지 남은 시간에 따른 동적 투표 기한이 붙고, 기한 전에는 전원 동의, 기한이 지나 미응답(`ABSTAIN`) 처리된 뒤에는 최소 응답자 수(2명, 1인 방은 1명) 이상이 응답하고 미응답을 제외한 실제 응답자 과반수 초과일 때 확정할 수 있다. 확정된 장소만 일정에 놓을 수 있다. 조율 방이 아닌 방(자유 방)에서는 올리는 순간 확정된다(ADR 0002).
 
 ## API
 
@@ -25,7 +25,7 @@ Google Places로 장소를 검색하고, 방에 후보로 올리고, 멤버들�
 | [`PlaceReaction`](entity/PlaceReaction.java) | 멤버 한 명의 반응(`WANT`, `NOPE`, 기한 만료 시 시스템 부여 `ABSTAIN`). 멤버당 후보 하나에 1개 |
 | [`PlaceStage`](dto/PlaceStage.java) | 칸 계산. DB에 저장하지 않는다 |
 | [`PlaceCandidateService`](service/PlaceCandidateService.java) | 등록, 보드, 반응, 확정, 삭제, 코멘트 |
-| [`PlaceDeadlineService`](service/PlaceDeadlineService.java) | 투표 기한이 지난 후보의 미응답 활동 멤버에게 `ABSTAIN`을 부여하고 `deadlineProcessedAt`과 활동 기록을 남긴다 |
+| [`PlaceDeadlineService`](service/PlaceDeadlineService.java) | 투표 기한이 지난 후보의 미응답 활동 멤버에게 `ABSTAIN`을 부여하고 `deadlineProcessedAt`과 활동 기록을 남긴다. 최종 확정 투표(`REVIEWING`)에서 `PLANNING`으로 돌아올 때 미확정·미처리 후보의 기한을 `REVIEWING`에 머문 시간만큼(출발 시각 제한) 연장한다 |
 | [`PlaceDeadlineScheduler`](scheduler/PlaceDeadlineScheduler.java) | 매분 기한이 지난 후보가 있는 방을 찾아 방별 트랜잭션으로 `PlaceDeadlineService`를 실행한다 |
 | [`PlaceSearchService`](service/PlaceSearchService.java) | 검색 |
 | [`PlaceSearchClient`](service/PlaceSearchClient.java) | 외부 검색 창구 인터페이스. 구현은 [`infra/google`](../../infra/README.md)에 있다 |
@@ -55,6 +55,8 @@ Google Places로 장소를 검색하고, 방에 후보로 올리고, 멤버들�
 
 조율 방에서 후보를 등록하면 출발 시각(여행 시작일 00:00)까지 남은 시간의 1/3을 `[6시간, 7일]` 범위로 고정해 `votingDeadlineAt`을 정하고, 출발 시각을 넘지 않게 자른다. 자유 방은 즉시 확정되므로 기한을 두지 않는다(`null`).
 
+최종 확정 투표(`REVIEWING`) 중에는 장소 반응과 확정이 막혀 있으므로, 반대 표나 미결 마감 등으로 방이 `PLANNING`으로 돌아올 때 같은 방 잠금 트랜잭션 안에서 `PlaceDeadlineService.extendDeadlinesForReviewing`을 호출한다. `FINAL_PLAN` 안건의 `createdAt`부터 복귀 시각(`now`)까지의 기간만큼 미확정·미처리 후보의 `votingDeadlineAt`을 뒤로 미뤄(출발 시각을 넘지 않게 제한, 기존 기한보다 줄이지 않음) 후보별 남은 응답 시간을 보존한다. 이미 확정됐거나 미응답 처리된 후보는 건드리지 않는다.
+
 `PlaceDeadlineScheduler`는 매분 기한이 지난 미확정·미처리 후보가 있는 조율 `PLANNING` 방을 찾아, 방마다 별도 트랜잭션으로 `PlaceDeadlineService.processRoomDeadlines`를 호출한다. 방 잠금을 먼저 잡고 상태와 대상 후보를 다시 확인한 뒤, 아직 반응하지 않은 활동 멤버에게 `ABSTAIN`을 부여하고 `deadlineProcessedAt`과 시스템 활동 기록(`PLACE_DEADLINE_PROCESSED`)을 남긴다. 자동 확정은 하지 않는다. 사용자가 `PUT /reaction`으로 `ABSTAIN`을 직접 보낼 수는 없으며(`INVALID_PLACE_REACTION`), 기한 처리 후에도 `ABSTAIN` 상태의 멤버가 뒤늦게 `WANT`나 `NOPE`로 응답하거나 반응을 취소할 수 있다.
 
 ### 확정은 잠근 뒤 다시 센다
@@ -62,7 +64,7 @@ Google Places로 장소를 검색하고, 방에 후보로 올리고, 멤버들�
 화면에서는 확정 가능해 보였어도, 그 사이 누가 들어오거나 반응을 바꿨을 수 있다. 그래서 `confirm`은 방을 잠근 뒤 인원과 반응을 다시 센다.
 
 - 미응답 처리 전(`deadlineProcessedAt == null`): 활동 멤버 전원이 `WANT`여야 확정되며, 부족하면 `409 NOT_FULLY_AGREED`를 돌려준다.
-- 미응답 처리 후(`deadlineProcessedAt != null`): `ABSTAIN`과 미응답 후발 참여자를 제외한 실제 응답자(`WANT + NOPE`)의 과반수 초과(`WANT * 2 > WANT + NOPE`)일 때 확정되며, 미달하거나 응답자가 0명이면 `409 MAJORITY_NOT_REACHED`를 돌려준다.
+- 미응답 처리 후(`deadlineProcessedAt != null`): `ABSTAIN`과 미응답 후발 참여자를 제외한 실제 응답자(`WANT + NOPE`)가 최소 2명(1인 방은 예외로 1명, `min(2, activeMemberCount)`) 이상이면서 응답자의 과반수 초과(`WANT * 2 > WANT + NOPE`)일 때 확정된다. 최소 응답자 수 미만이면 `409 INSUFFICIENT_RESPONDERS`, 최소 응답자 수는 넘겼지만 과반수 미만·동점이면 `409 MAJORITY_NOT_REACHED`를 돌려준다(둘 다 `wantCount`, `respondedCount`, `minResponders`를 data로 내려준다).
 
 이미 확정된 후보면 같은 응답을 돌려줘서, 두 사람이 거의 동시에 눌러도 기록은 한 번만 남는다.
 

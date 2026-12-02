@@ -37,6 +37,7 @@ import world.chakchak.domain.comment.dto.CommentListResponse;
 import world.chakchak.domain.comment.dto.CommentRequest;
 import world.chakchak.domain.comment.dto.CommentResponse;
 import world.chakchak.domain.comment.service.CommentService;
+import world.chakchak.domain.place.service.PlaceDeadlineService;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomMember;
 import world.chakchak.domain.room.entity.RoomStatus;
@@ -70,6 +71,7 @@ public class AgendaService {
     private final AgendaOptionRepository agendaOptionRepository;
     private final VoteRepository voteRepository;
     private final SurveyResponseService surveyResponseService;
+    private final PlaceDeadlineService placeDeadlineService;
     private final AgendaChangePublisher agendaChangePublisher;
     private final Clock clock;
 
@@ -238,16 +240,16 @@ public class AgendaService {
     }
 
     /**
-     * 안건이 미결(EXPIRED)로 끝난 뒤 방 상태를 반영한다. 최종 확정이면 방이 PLANNING으로 돌아간다. 설문 안건은 다음 회차(V-04)를 기다리므로 방은
-     * SURVEYING에 머문다. (R-06 total_voter 0, 13-2 마감)
+     * 안건이 미결(EXPIRED)로 끝난 뒤 방 상태를 반영한다. 최종 확정이면 방이 PLANNING으로 돌아가고, 미확정·미처리 장소 후보의 투표 기한을 연장한다. 설문
+     * 안건은 다음 회차(V-04)를 기다리므로 방은 SURVEYING에 머문다. (R-06 total_voter 0, 13-2 마감)
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void applyExpired(Room lockedRoom, AgendaItem agenda) {
+    public void applyExpired(Room lockedRoom, AgendaItem agenda, LocalDateTime now) {
         if (agenda.getStatus() != AgendaStatus.EXPIRED) {
             throw new IllegalStateException("미결 마감된 안건이 아닙니다: agendaId=" + agenda.getId());
         }
         if (agenda.getSubject() == AgendaSubject.FINAL_PLAN) {
-            lockedRoom.returnToPlanning();
+            returnToPlanning(lockedRoom, agenda, now);
         }
     }
 
@@ -274,7 +276,7 @@ public class AgendaService {
                 continue;
             }
             agenda.expire();
-            applyExpired(room, agenda);
+            applyExpired(room, agenda, now);
             agendaChangePublisher.expired(null, agenda);
         }
     }
@@ -356,7 +358,7 @@ public class AgendaService {
                                         "최종 투표 안건이 없습니다: roomId=" + room.getId()));
         // 마지막 멤버가 나가면 안건만 미결이 되고 방은 REVIEWING에 남는다 (R-06)
         if (agenda.getStatus() == AgendaStatus.EXPIRED) {
-            applyExpired(room, agenda);
+            applyExpired(room, agenda, now);
             return;
         }
         Optional<AgendaOption> winner = agenda.finalTallyOption(activeMemberVotes(agenda));
@@ -366,7 +368,7 @@ public class AgendaService {
             return;
         }
         agenda.expire();
-        applyExpired(room, agenda);
+        applyExpired(room, agenda, now);
         agendaChangePublisher.expired(null, agenda);
     }
 
@@ -478,7 +480,7 @@ public class AgendaService {
             // 나간 멤버가 원한 결과가 아니라 시스템이 다시 판정한 결과라 행위자를 남기지 않는다
             if (agenda.getStatus() == AgendaStatus.EXPIRED) {
                 if (activeMembersRemain) {
-                    applyExpired(lockedRoom, agenda);
+                    applyExpired(lockedRoom, agenda, now);
                     agendaChangePublisher.expired(null, agenda);
                 }
             } else if (activeMembersRemain) {
@@ -500,7 +502,7 @@ public class AgendaService {
         }
         if (agenda.getSubject() == AgendaSubject.FINAL_PLAN) {
             if (option.isReject()) {
-                lockedRoom.returnToPlanning();
+                returnToPlanning(lockedRoom, agenda, now);
                 agendaChangePublisher.resolved(actor, agenda, option);
             } else {
                 lockedRoom.finalizePlan(now);
@@ -514,6 +516,13 @@ public class AgendaService {
             lockedRoom.startPlanning();
             agendaChangePublisher.coordinationCompleted(lockedRoom, actor);
         }
+    }
+
+    // REVIEWING 중에는 장소 반응·확정이 막혀 있으므로 PLANNING으로 복귀할 때 그 기간만큼 미확정·미처리 후보의 기한을 연장한다
+    private void returnToPlanning(Room lockedRoom, AgendaItem finalPlanAgenda, LocalDateTime now) {
+        lockedRoom.returnToPlanning();
+        placeDeadlineService.extendDeadlinesForReviewing(
+                lockedRoom, finalPlanAgenda.getCreatedAt(), now);
     }
 
     // 5-2: 예산·숙소·이동 강도의 가장 최근 회차가 모두 RESOLVED면 설문 조율이 끝난 것이다

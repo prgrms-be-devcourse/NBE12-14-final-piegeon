@@ -907,7 +907,8 @@ class PlaceCandidateServiceTest {
                                 room.getId(), placeId, jiyoung.getUser().getId());
                 assertThat(afterDeadline.abstainCount()).isEqualTo(2);
                 assertThat(afterDeadline.deadlineProcessedAt()).isNotNull();
-                assertThat(afterDeadline.canConfirm()).isTrue();
+                // 3인 방에서 제안자 혼자(1명)만 응답했으므로 최소 응답자 수(2명) 미달이라 canConfirm은 false다
+                assertThat(afterDeadline.canConfirm()).isFalse();
                 assertThat(afterDeadline.reactions())
                         .extracting(MemberReaction::name, MemberReaction::reaction)
                         .containsExactly(
@@ -974,7 +975,7 @@ class PlaceCandidateServiceTest {
                                     assertThat(e.getErrorCode())
                                             .isEqualTo(PlaceErrorCode.MAJORITY_NOT_REACHED);
                                     assertThat(e.getData())
-                                            .isEqualTo(new MajorityNotReachedData(1, 2));
+                                            .isEqualTo(new MajorityNotReachedData(1, 2, 2));
                                 });
 
                 // 지영이 WANT로 바꾸면 철수가 null이어도 응답자 2명 중 2명으로 확정 가능하다
@@ -1213,10 +1214,105 @@ class PlaceCandidateServiceTest {
 
                 assertThat(pressConfirm(minsu, placeId).confirmedAt()).isNotNull();
             }
+
+            @Test
+            @DisplayName("4인 방에서 기한 처리 후 2명이 가고 싶어요(2 WANT / 0 NOPE / 2 ABSTAIN)이면 확정된다")
+            void confirmsWithTwoRespondersInFourMemberRoomAfterDeadline() {
+                Room room = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3));
+                RoomMember minsu = saveMember(room, "민수");
+                RoomMember jiyoung = saveMember(room, "지영");
+                saveMember(room, "철수");
+                saveMember(room, "영희");
+                long placeId = register(minsu, "place-1").placeId();
+                react(jiyoung, placeId, PlaceReactionType.WANT);
+                expireAndProcessDeadline(room, placeId);
+
+                assertThat(getDetail(minsu, placeId).canConfirm()).isTrue();
+                assertThat(pressConfirm(minsu, placeId).confirmedAt()).isNotNull();
+            }
+
+            @Test
+            @DisplayName("1인 방에서는 기한 처리 후에도 혼자 가고 싶어요(1 WANT)만으로 확정할 수 있다")
+            void confirmsInSoloRoomAfterDeadlineProcessed() {
+                Room room = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3));
+                RoomMember minsu = saveMember(room, "민수");
+                long placeId = register(minsu, "place-1").placeId();
+                expireAndProcessDeadline(room, placeId);
+
+                assertThat(getDetail(minsu, placeId).canConfirm()).isTrue();
+                assertThat(pressConfirm(minsu, placeId).confirmedAt()).isNotNull();
+            }
+
+            @Test
+            @DisplayName("3인 방에서 기한 처리 후 2명이 나가 1인 방이 되면 남은 1명의 WANT로 canConfirm과 confirm이 모두 성공한다")
+            void confirmsAfterMembersLeaveLeavingSingleActiveMember() {
+                Room room = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3));
+                RoomMember minsu = saveMember(room, "민수");
+                RoomMember jiyoung = saveMember(room, "지영");
+                RoomMember chulsu = saveMember(room, "철수");
+                long placeId = register(minsu, "place-1").placeId();
+                expireAndProcessDeadline(room, placeId);
+
+                // 3명일 때는 1 WANT / 2 ABSTAIN이라 최소 응답자 수(2명) 미달
+                assertThat(getDetail(minsu, placeId).canConfirm()).isFalse();
+
+                // 2명이 나가면 활동 멤버가 1명뿐이므로 최소 응답자 수가 1명으로 줄어 확정 가능하다
+                leave(jiyoung);
+                leave(chulsu);
+
+                assertThat(getDetail(minsu, placeId).canConfirm()).isTrue();
+                assertThat(pressConfirm(minsu, placeId).confirmedAt()).isNotNull();
+            }
         }
 
         @Nested
         class Exception {
+
+            @Test
+            @DisplayName(
+                    "4인 방에서 기한 처리 후 제안자 혼자(1 WANT / 0 NOPE / 3 ABSTAIN)만 응답했으면 INSUFFICIENT_RESPONDERS로 막는다")
+            void rejectsSingleResponderInFourMemberRoomAfterDeadline() {
+                Room room = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3));
+                RoomMember minsu = saveMember(room, "민수");
+                saveMember(room, "지영");
+                saveMember(room, "철수");
+                saveMember(room, "영희");
+                long placeId = register(minsu, "place-1").placeId();
+                expireAndProcessDeadline(room, placeId);
+
+                assertThat(getDetail(minsu, placeId).canConfirm()).isFalse();
+                assertThatThrownBy(() -> pressConfirm(minsu, placeId))
+                        .isInstanceOfSatisfying(
+                                BusinessException.class,
+                                e -> {
+                                    assertThat(e.getErrorCode())
+                                            .isEqualTo(PlaceErrorCode.INSUFFICIENT_RESPONDERS);
+                                    assertThat(e.getData())
+                                            .isEqualTo(new MajorityNotReachedData(1, 1, 2));
+                                });
+            }
+
+            @Test
+            @DisplayName(
+                    "2인 방에서 기한 처리 후 1명(1 WANT / 0 NOPE / 1 ABSTAIN)만 응답했으면 INSUFFICIENT_RESPONDERS로 막는다")
+            void rejectsSingleResponderInTwoMemberRoomAfterDeadline() {
+                Room room = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3));
+                RoomMember minsu = saveMember(room, "민수");
+                saveMember(room, "지영");
+                long placeId = register(minsu, "place-1").placeId();
+                expireAndProcessDeadline(room, placeId);
+
+                assertThat(getDetail(minsu, placeId).canConfirm()).isFalse();
+                assertThatThrownBy(() -> pressConfirm(minsu, placeId))
+                        .isInstanceOfSatisfying(
+                                BusinessException.class,
+                                e -> {
+                                    assertThat(e.getErrorCode())
+                                            .isEqualTo(PlaceErrorCode.INSUFFICIENT_RESPONDERS);
+                                    assertThat(e.getData())
+                                            .isEqualTo(new MajorityNotReachedData(1, 1, 2));
+                                });
+            }
 
             @Test
             @DisplayName("기한 처리 후 응답이 동점이거나 과반수 미만이면 MAJORITY_NOT_REACHED와 응답 수를 돌려준다")
@@ -1225,11 +1321,13 @@ class PlaceCandidateServiceTest {
                 RoomMember minsu = saveMember(room, "민수");
                 RoomMember jiyoung = saveMember(room, "지영");
                 RoomMember chulsu = saveMember(room, "철수");
+                saveMember(room, "영희");
                 long placeId = register(minsu, "place-1").placeId();
                 react(jiyoung, placeId, PlaceReactionType.NOPE);
                 expireAndProcessDeadline(room, placeId);
 
-                // WANT 1, NOPE 1, ABSTAIN 1 -> 동점(1/2)
+                // WANT 1, NOPE 1, ABSTAIN 2 -> 동점(1/2)
+                assertThat(getDetail(minsu, placeId).canConfirm()).isFalse();
                 assertThatThrownBy(() -> pressConfirm(minsu, placeId))
                         .isInstanceOfSatisfying(
                                 BusinessException.class,
@@ -1237,7 +1335,7 @@ class PlaceCandidateServiceTest {
                                     assertThat(e.getErrorCode())
                                             .isEqualTo(PlaceErrorCode.MAJORITY_NOT_REACHED);
                                     assertThat(e.getData())
-                                            .isEqualTo(new MajorityNotReachedData(1, 2));
+                                            .isEqualTo(new MajorityNotReachedData(1, 2, 2));
                                 });
 
                 // 철수가 NOPE로 늦게 응답 -> 소수(1/3)
@@ -1249,12 +1347,12 @@ class PlaceCandidateServiceTest {
                                     assertThat(e.getErrorCode())
                                             .isEqualTo(PlaceErrorCode.MAJORITY_NOT_REACHED);
                                     assertThat(e.getData())
-                                            .isEqualTo(new MajorityNotReachedData(1, 3));
+                                            .isEqualTo(new MajorityNotReachedData(1, 3, 2));
                                 });
             }
 
             @Test
-            @DisplayName("기한 처리 후 실제 응답자가 0명이면 MAJORITY_NOT_REACHED(0, 0)으로 막는다")
+            @DisplayName("기한 처리 후 실제 응답자가 0명이면 INSUFFICIENT_RESPONDERS(0, 0, 2)으로 막는다")
             void rejectsZeroRespondersAfterDeadlineProcessed() {
                 Room room = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3));
                 RoomMember minsu = saveMember(room, "민수");
@@ -1269,9 +1367,9 @@ class PlaceCandidateServiceTest {
                                 BusinessException.class,
                                 e -> {
                                     assertThat(e.getErrorCode())
-                                            .isEqualTo(PlaceErrorCode.MAJORITY_NOT_REACHED);
+                                            .isEqualTo(PlaceErrorCode.INSUFFICIENT_RESPONDERS);
                                     assertThat(e.getData())
-                                            .isEqualTo(new MajorityNotReachedData(0, 0));
+                                            .isEqualTo(new MajorityNotReachedData(0, 0, 2));
                                 });
             }
 

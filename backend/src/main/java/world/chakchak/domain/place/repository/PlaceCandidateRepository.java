@@ -87,4 +87,16 @@ public interface PlaceCandidateRepository extends JpaRepository<PlaceCandidate, 
             """)
     List<PlaceCandidate> findDueVotingDeadlinesByRoomId(
             @Param("roomId") Long roomId, @Param("now") LocalDateTime now);
+
+    /** 방의 미확정·미처리·기한 있는 후보 목록. REVIEWING에서 PLANNING으로 돌아올 때 기한 연장에 쓴다 */
+    @Query(
+            """
+            select candidate
+            from PlaceCandidate candidate
+            where candidate.room.id = :roomId
+              and candidate.confirmedAt is null
+              and candidate.deadlineProcessedAt is null
+              and candidate.votingDeadlineAt is not null
+            """)
+    List<PlaceCandidate> findUnprocessedWithVotingDeadlineByRoomId(@Param("roomId") Long roomId);
 }

@@ -326,14 +326,15 @@ public class PlaceCandidateService {
 
     /**
      * 장소 후보의 "확정하기" 버튼. 미응답 처리 전에는 방에 남아 있는 사람 전원이 가고 싶어요를 눌러야 확정되고, 기한이 지나 미응답 처리된 뒤에는
-     * 미응답(ABSTAIN)을 제외한 실제 응답자(WANT + NOPE)의 과반수 초과(WANT * 2 > respondedCount)가 가고 싶어요를 눌렀을 때 확정된다.
-     * (P-06)
+     * 미응답(ABSTAIN)을 제외한 실제 응답자(WANT + NOPE)가 최소 2명(1인 방은 1명) 이상이면서 응답자의 과반수 초과(WANT * 2 >
+     * respondedCount)가 가고 싶어요를 눌렀을 때 확정된다. (P-06)
      *
      * <p>이미 확정된 장소면 아무것도 바꾸지 않고 같은 응답을 돌려준다.
      *
      * @throws BusinessException 방이 없으면 ROOM_NOT_FOUND, 활동 멤버가 아니면 FORBIDDEN, 방이 PLANNING이 아니면
      *     INVALID_STATUS, 없거나 다른 방의 후보면 PLACE_CANDIDATE_NOT_FOUND, 미응답 처리 전에 전원이 누르지 않았으면
-     *     NOT_FULLY_AGREED, 미응답 처리 후 응답자 과반수 초과를 넘기지 못했으면 MAJORITY_NOT_REACHED
+     *     NOT_FULLY_AGREED, 미응답 처리 후 최소 응답자 수 미만이면 INSUFFICIENT_RESPONDERS, 응답자 과반수 초과를 넘기지 못했으면
+     *     MAJORITY_NOT_REACHED
      */
     @Transactional
     public PlaceConfirmResponse confirm(Long roomId, Long placeId, Long userId) {
@@ -351,6 +352,7 @@ public class PlaceCandidateService {
         }
 
         // 나간 사람은 누른 수에도 인원에도 들어가지 않는다
+        long activeMemberCount = roomMemberService.countActiveMembers(roomId);
         long wantCount =
                 placeReactionRepository.countByPlaceCandidateAndReactionAndMember_LeftAtIsNull(
                         candidate, PlaceReactionType.WANT);
@@ -359,13 +361,17 @@ public class PlaceCandidateService {
                     placeReactionRepository.countByPlaceCandidateAndReactionAndMember_LeftAtIsNull(
                             candidate, PlaceReactionType.NOPE);
             long respondedCount = wantCount + nopeCount;
-            if (!candidate.canConfirm(wantCount, nopeCount, 0)) {
+            long minResponders = PlaceCandidate.minRespondersFor(activeMemberCount);
+            if (!candidate.canConfirm(wantCount, nopeCount, activeMemberCount)) {
+                PlaceErrorCode errorCode =
+                        respondedCount < minResponders
+                                ? PlaceErrorCode.INSUFFICIENT_RESPONDERS
+                                : PlaceErrorCode.MAJORITY_NOT_REACHED;
                 throw new BusinessException(
-                        PlaceErrorCode.MAJORITY_NOT_REACHED,
-                        new MajorityNotReachedData(wantCount, respondedCount));
+                        errorCode,
+                        new MajorityNotReachedData(wantCount, respondedCount, minResponders));
             }
         } else {
-            long activeMemberCount = roomMemberService.countActiveMembers(roomId);
             if (!candidate.canConfirm(wantCount, 0, activeMemberCount)) {
                 throw new BusinessException(
                         PlaceErrorCode.NOT_FULLY_AGREED,

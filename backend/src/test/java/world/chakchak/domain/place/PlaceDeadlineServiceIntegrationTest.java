@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -13,7 +15,12 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import world.chakchak.IntegrationTest;
+import world.chakchak.domain.agenda.dto.AgendaDetailResponse;
+import world.chakchak.domain.agenda.dto.VoteRequest;
+import world.chakchak.domain.agenda.entity.FinalPlanChoice;
+import world.chakchak.domain.agenda.service.AgendaService;
 import world.chakchak.domain.changelog.entity.ActionStatus;
 import world.chakchak.domain.changelog.entity.ChangeLog;
 import world.chakchak.domain.changelog.entity.EntityType;
@@ -41,6 +48,7 @@ import world.chakchak.domain.user.repository.UserRepository;
 class PlaceDeadlineServiceIntegrationTest {
 
     @Autowired private PlaceDeadlineService placeDeadlineService;
+    @Autowired private AgendaService agendaService;
     @Autowired private PlaceCandidateRepository placeCandidateRepository;
     @Autowired private PlaceReactionRepository placeReactionRepository;
     @Autowired private RoomRepository roomRepository;
@@ -48,6 +56,7 @@ class PlaceDeadlineServiceIntegrationTest {
     @Autowired private UserRepository userRepository;
     @Autowired private ChangeLogRepository changeLogRepository;
     @Autowired private RoomSummaryService roomSummaryService;
+    @Autowired private JdbcTemplate jdbcTemplate;
     @Autowired private Clock clock;
 
     @Nested
@@ -279,26 +288,183 @@ class PlaceDeadlineServiceIntegrationTest {
         }
     }
 
+    @Nested
+    class ExtendForReviewing {
+
+        @Nested
+        class Success {
+
+            @Test
+            @DisplayName(
+                    "최종 확정 투표 반대 표로 PLANNING에 돌아오면 REVIEWING에 머문 기간만큼 미확정·미처리 후보의 기한이 연장되고 스케줄러가 즉시"
+                            + " ABSTAIN 처리하지 않는다")
+            void extendsUnprocessedDeadlinesOnFinalReviewReject() {
+                LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
+                LocalDate startDate = now.toLocalDate().plusDays(15);
+                LocalDateTime departureStart = startDate.atStartOfDay();
+                Room room = saveRoom(RoomType.COORDINATED, RoomStatus.PLANNING, startDate);
+                RoomMember minsu = saveMember(room, "민수");
+                RoomMember jiyoung = saveMember(room, "지영");
+                LocalDateTime reviewingStartedAt = now.minusDays(2);
+
+                // 3일 남았던 후보 -> 2일 REVIEWING 후 복귀 시 여전히 3일 남는다
+                LocalDateTime threeDaysLeftDeadline = reviewingStartedAt.plusDays(3);
+                PlaceCandidate threeDaysLeft =
+                        saveCandidate(room, minsu, "p-3d", "남산타워", threeDaysLeftDeadline);
+                // REVIEWING 중(1일 전) 기한이 지나버린 후보 -> 2일 연장돼 now + 1일이 되어 즉시 ABSTAIN 처리되지 않는다
+                LocalDateTime expiredDuringReviewDeadline = reviewingStartedAt.plusDays(1);
+                PlaceCandidate expiredDuringReview =
+                        saveCandidate(
+                                room, minsu, "p-expired", "광장시장", expiredDuringReviewDeadline);
+                // 연장하면 출발 시각을 넘는 후보 -> 출발 시각(00:00)으로 제한된다
+                LocalDateTime nearDepartureDeadline = departureStart.minusDays(1);
+                PlaceCandidate nearDeparture =
+                        saveCandidate(room, minsu, "p-cap", "해운대", nearDepartureDeadline);
+                // 이미 확정된 후보와 이미 미응답 처리된 후보는 건드리지 않는다
+                LocalDateTime fixedDeadline = reviewingStartedAt.plusHours(12);
+                PlaceCandidate confirmed =
+                        saveCandidate(room, minsu, "p-confirmed", "경복궁", fixedDeadline);
+                confirmed.confirm(clock);
+                placeCandidateRepository.saveAndFlush(confirmed);
+                PlaceCandidate alreadyProcessed =
+                        saveCandidate(room, minsu, "p-processed", "북촌한옥마을", fixedDeadline);
+                alreadyProcessed.markDeadlineProcessed(reviewingStartedAt.minusHours(1));
+                placeCandidateRepository.saveAndFlush(alreadyProcessed);
+
+                // 최종 확정 투표를 열고 2일 전에 열린 것으로 시뮬레이션한다
+                AgendaDetailResponse reviewAgenda =
+                        agendaService.openFinalReview(room.getId(), minsu.getUser().getId());
+                jdbcTemplate.update(
+                        "UPDATE agenda_item SET created_at = ? WHERE id = ?",
+                        reviewingStartedAt,
+                        reviewAgenda.agendaId());
+                jdbcTemplate.update(
+                        "UPDATE plan_room_member SET joined_at = ? WHERE plan_room_id = ?",
+                        reviewingStartedAt.minusDays(1),
+                        room.getId());
+
+                Long rejectOptionId =
+                        reviewAgenda.options().stream()
+                                .filter(opt -> FinalPlanChoice.REJECT.name().equals(opt.value()))
+                                .findFirst()
+                                .orElseThrow()
+                                .optionId();
+
+                // 지영이 반대 표를 던져 방이 PLANNING으로 돌아간다
+                agendaService.vote(
+                        room.getId(),
+                        reviewAgenda.agendaId(),
+                        jiyoung.getUser().getId(),
+                        new VoteRequest(rejectOptionId, "동선을 조금 수정하고 싶어요"));
+
+                assertThat(roomRepository.findById(room.getId()).orElseThrow().getStatus())
+                        .isEqualTo(RoomStatus.PLANNING);
+
+                PlaceCandidate updatedThreeDays =
+                        placeCandidateRepository.findById(threeDaysLeft.getId()).orElseThrow();
+                assertThat(
+                                Duration.between(
+                                        threeDaysLeftDeadline,
+                                        updatedThreeDays.getVotingDeadlineAt()))
+                        .isBetween(Duration.ofDays(2), Duration.ofDays(2).plusSeconds(10));
+
+                PlaceCandidate updatedExpired =
+                        placeCandidateRepository
+                                .findById(expiredDuringReview.getId())
+                                .orElseThrow();
+                assertThat(updatedExpired.getVotingDeadlineAt()).isAfter(now.plusHours(23));
+
+                PlaceCandidate updatedNearDeparture =
+                        placeCandidateRepository.findById(nearDeparture.getId()).orElseThrow();
+                assertThat(updatedNearDeparture.getVotingDeadlineAt()).isEqualTo(departureStart);
+
+                PlaceCandidate unchangedConfirmed =
+                        placeCandidateRepository.findById(confirmed.getId()).orElseThrow();
+                assertThat(unchangedConfirmed.getVotingDeadlineAt()).isEqualTo(fixedDeadline);
+
+                PlaceCandidate unchangedProcessed =
+                        placeCandidateRepository.findById(alreadyProcessed.getId()).orElseThrow();
+                assertThat(unchangedProcessed.getVotingDeadlineAt()).isEqualTo(fixedDeadline);
+
+                // 복귀 직후 스케줄러가 돌아도 REVIEWING 중 기한이 지났던 후보는 ABSTAIN 처리되지 않는다
+                assertThat(placeDeadlineService.findRoomIdsWithDueCandidates())
+                        .doesNotContain(room.getId());
+                placeDeadlineService.processRoomDeadlines(room.getId());
+                assertThat(
+                                placeCandidateRepository
+                                        .findById(expiredDuringReview.getId())
+                                        .orElseThrow()
+                                        .isDeadlineProcessed())
+                        .isFalse();
+            }
+
+            @Test
+            @DisplayName(
+                    "최종 확정 투표가 기한 만료(EXPIRED)로 PLANNING에 돌아오면 REVIEWING 기간만큼 후보 기한이 연장되어 스케줄러가 즉시"
+                            + " 처리하지 않는다")
+            void extendsUnprocessedDeadlinesOnFinalReviewExpiration() {
+                LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
+                LocalDate startDate = now.toLocalDate().plusDays(20);
+                Room room = saveRoom(RoomType.COORDINATED, RoomStatus.PLANNING, startDate);
+                RoomMember minsu = saveMember(room, "민수");
+                saveMember(room, "지영");
+                LocalDateTime reviewingStartedAt = now.minusDays(7);
+
+                // REVIEWING 시작 시점에 2일 남았던 후보 -> 7일 REVIEWING 동안 만료됐지만 복귀 시 7일 연장돼 2일이 남는다
+                LocalDateTime originalDeadline = reviewingStartedAt.plusDays(2);
+                PlaceCandidate candidate =
+                        saveCandidate(room, minsu, "p-overdue-review", "광장시장", originalDeadline);
+
+                AgendaDetailResponse reviewAgenda =
+                        agendaService.openFinalReview(room.getId(), minsu.getUser().getId());
+                jdbcTemplate.update(
+                        "UPDATE agenda_item SET created_at = ?, deadline_at = ? WHERE id = ?",
+                        reviewingStartedAt,
+                        now.minusMinutes(1),
+                        reviewAgenda.agendaId());
+
+                agendaService.expireOverdueAgendas(room.getId());
+
+                assertThat(roomRepository.findById(room.getId()).orElseThrow().getStatus())
+                        .isEqualTo(RoomStatus.PLANNING);
+
+                PlaceCandidate updated =
+                        placeCandidateRepository.findById(candidate.getId()).orElseThrow();
+                assertThat(Duration.between(originalDeadline, updated.getVotingDeadlineAt()))
+                        .isBetween(Duration.ofDays(7), Duration.ofDays(7).plusSeconds(10));
+                assertThat(updated.getVotingDeadlineAt()).isAfter(now.plusDays(1).plusHours(23));
+
+                assertThat(placeDeadlineService.findRoomIdsWithDueCandidates())
+                        .doesNotContain(room.getId());
+                placeDeadlineService.processRoomDeadlines(room.getId());
+                assertThat(
+                                placeCandidateRepository
+                                        .findById(candidate.getId())
+                                        .orElseThrow()
+                                        .isDeadlineProcessed())
+                        .isFalse();
+            }
+        }
+    }
+
     private Room saveRoom(RoomType type, RoomStatus status) {
+        return saveRoom(type, status, LocalDate.of(2027, 7, 1));
+    }
+
+    private Room saveRoom(RoomType type, RoomStatus status, LocalDate startDate) {
         String code = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
         Room room =
                 type == RoomType.FREE
                         ? Room.create(
                                 "여행",
                                 "서울",
-                                LocalDate.of(2027, 7, 1),
-                                LocalDate.of(2027, 7, 3),
+                                startDate,
+                                startDate.plusDays(2),
                                 code,
                                 RoomType.FREE,
                                 clock)
                         : Room.create(
-                                "여행",
-                                "서울",
-                                LocalDate.of(2027, 7, 1),
-                                LocalDate.of(2027, 7, 3),
-                                code,
-                                status,
-                                clock);
+                                "여행", "서울", startDate, startDate.plusDays(2), code, status, clock);
         return roomRepository.saveAndFlush(room);
     }
 
