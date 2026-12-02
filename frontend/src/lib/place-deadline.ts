@@ -4,9 +4,9 @@
  * ⚠️ 백엔드와 반드시 같이 고칠 것 (화면 안내·미리 계산이 서버 판정과 어긋나면 안 된다)
  * - backend/src/main/java/world/chakchak/domain/place/entity/PlaceCandidate.java
  *   - calculateVotingDeadline  ↔ placeVotingDeadline
- *   - MIN_VOTING_DEADLINE (6시간) ↔ MIN_VOTING_MS
- *   - MAX_VOTING_DEADLINE (7일)  ↔ MAX_VOTING_MS
- *   - canConfirm (기한 뒤: 최소 응답자 수 + 응답자 과반수) ↔ postDeadlineConfirmation
+ *   - MIN_VOTING_DURATION (6시간) ↔ MIN_VOTING_MS
+ *   - MAX_VOTING_DURATION (7일)  ↔ MAX_VOTING_MS
+ *   - canConfirm · minRespondersFor (기한 뒤: 최소 응답자 수 + 응답자 과반수) ↔ postDeadlineConfirmation
  *
  * 출발 시각(startDate 00:00, 한국 시각)까지 남은 시간의 1/3을 [6시간, 7일]로 자르고 올린 시각에 더한 뒤, 출발 시각을 넘지 않게 한다.
  * 시각은 format.ts처럼 "한국 벽시계 숫자"를 UTC 칸에 넣어 계산한다. 그래서 브라우저 시간대와 상관없다.
@@ -16,12 +16,12 @@ import { nowKst } from "@/lib/format";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-/** 백엔드 PlaceCandidate.MIN_VOTING_DEADLINE과 같은 값 */
+/** 백엔드 PlaceCandidate.MIN_VOTING_DURATION과 같은 값 */
 export const MIN_VOTING_MS = 6 * HOUR;
-/** 백엔드 PlaceCandidate.MAX_VOTING_DEADLINE과 같은 값 */
+/** 백엔드 PlaceCandidate.MAX_VOTING_DURATION과 같은 값 */
 export const MAX_VOTING_MS = 7 * DAY;
 
-/** 기한 뒤 확정에 필요한 최소 응답자 수. 멤버가 1명뿐인 방은 1명 */
+/** 기한 뒤 확정에 필요한 최소 응답자 수(백엔드 PlaceCandidate.minRespondersFor). 멤버가 1명뿐인 방은 1명 */
 export const MIN_POST_DEADLINE_RESPONDERS = 2;
 
 export interface PostDeadlineConfirmation {
