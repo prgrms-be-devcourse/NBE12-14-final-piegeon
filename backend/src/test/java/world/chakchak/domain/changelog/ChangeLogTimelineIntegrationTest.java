@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -22,6 +23,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -387,7 +389,7 @@ class ChangeLogTimelineIntegrationTest {
                             post("/api/rooms/invites/" + inviteCode + "/join", joinerCookie);
                     assertThat(joined.statusCode()).isEqualTo(200);
 
-                    String activityEvent = reader.readEvent();
+                    String activityEvent = reader.readEvent("event:activity");
                     assertThat(activityEvent).contains("event:activity");
                     assertThat(activityEvent).contains("id:");
                     assertThat(activityEvent).contains("\"entityType\":\"MEMBER\"");
@@ -658,6 +660,30 @@ class ChangeLogTimelineIntegrationTest {
         }
 
         private String readEvent() throws Exception {
+            return readEvent(5, TimeUnit.SECONDS);
+        }
+
+        private String readEvent(String expectedEvent) throws Exception {
+            long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+            String lastEvent = null;
+            while (System.nanoTime() < deadline) {
+                long remainingNanos = deadline - System.nanoTime();
+                try {
+                    lastEvent = readEvent(remainingNanos, TimeUnit.NANOSECONDS);
+                } catch (TimeoutException exception) {
+                    throw new AssertionError(
+                            "5초 안에 " + expectedEvent + " 프레임을 받지 못했습니다. 마지막 프레임: " + lastEvent,
+                            exception);
+                }
+                if (lastEvent.contains(expectedEvent)) {
+                    return lastEvent;
+                }
+            }
+            throw new AssertionError(
+                    "5초 안에 " + expectedEvent + " 프레임을 받지 못했습니다. 마지막 프레임: " + lastEvent);
+        }
+
+        private String readEvent(long timeout, TimeUnit unit) throws Exception {
             CompletableFuture<String> event =
                     CompletableFuture.supplyAsync(
                             () -> {
@@ -680,7 +706,7 @@ class ChangeLogTimelineIntegrationTest {
                             },
                             executor);
             try {
-                return event.get(5, TimeUnit.SECONDS);
+                return event.get(timeout, unit);
             } catch (Exception e) {
                 inputStream.close();
                 event.cancel(true);

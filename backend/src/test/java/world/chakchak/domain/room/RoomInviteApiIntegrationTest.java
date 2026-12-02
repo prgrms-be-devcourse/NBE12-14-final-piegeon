@@ -319,6 +319,32 @@ class RoomInviteApiIntegrationTest {
             }
 
             @Test
+            @DisplayName("10명까지 합류할 수 있고 11번째 합류 요청은 정원 초과로 거절한다")
+            void rejectsEleventhMemberWhenRoomIsFull() throws java.lang.Exception {
+                Room room = saveRoom("정원 확인 여행", RoomStatus.PLANNING);
+
+                for (int memberNumber = 1; memberNumber <= 10; memberNumber++) {
+                    LoginSession session = login("정원 멤버 " + memberNumber);
+                    HttpResponse<String> response =
+                            postJoin(room.getInviteCode(), session.cookie());
+
+                    assertThat(response.statusCode()).isEqualTo(200);
+                }
+
+                LoginSession eleventhSession = login("11번째 멤버");
+                HttpResponse<String> rejected =
+                        postJoin(room.getInviteCode(), eleventhSession.cookie());
+
+                assertThat(rejected.statusCode()).isEqualTo(409);
+                JsonNode body = objectMapper.readTree(rejected.body());
+                assertThat(body.path("code").stringValue()).isEqualTo("ROOM_CAPACITY_EXCEEDED");
+                assertThat(body.path("message").stringValue())
+                        .isEqualTo("방 정원(최대 10명)이 초과되어 입장할 수 없습니다.");
+                assertThat(roomMemberRepository.countByRoom_IdAndLeftAtIsNull(room.getId()))
+                        .isEqualTo(10);
+            }
+
+            @Test
             @DisplayName("검토 중인 방에 합류한 멤버는 기존 안건에는 부적격이고 이후 안건부터 적격이다")
             void appliesExistingAgendaEligibilityRulesAfterJoining() throws java.lang.Exception {
                 Room room = saveRoom("안건 자격 여행", RoomStatus.REVIEWING);

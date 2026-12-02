@@ -84,6 +84,11 @@ public class RoomService {
                     throw new BusinessException(RoomErrorCode.REJOIN_NOT_ALLOWED);
                 });
 
+        if (roomMemberRepository.countByRoom_IdAndLeftAtIsNull(room.getId())
+                >= room.getMaxCapacity()) {
+            throw new BusinessException(RoomErrorCode.ROOM_CAPACITY_EXCEEDED);
+        }
+
         RoomMember member = roomMemberService.addMember(room, userId);
         changeLogService.recordMemberJoined(room, member);
         return new JoinRoomResponse(room.getId(), member.getId(), room.isSurveyRequiredOnJoin());

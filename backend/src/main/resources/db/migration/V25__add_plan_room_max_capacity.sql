@@ -1,0 +1,2 @@
+ALTER TABLE plan_room
+    ADD COLUMN max_capacity INTEGER NOT NULL DEFAULT 10;
