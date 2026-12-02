@@ -28,16 +28,31 @@ function isPast(room: RoomSummaryResponse, today: string): boolean {
   return room.status === "EXPIRED" || room.endDate < today;
 }
 
-// 친구가 초대 링크를 통째로 붙여도 /invite/ 뒤만 코드로 쓴다
+// 친구가 초대 링크를 통째로 붙여도 /invite/ 뒤나 ?code= 값을 코드로 쓴다
 function inviteCodeOf(input: string): string {
   const raw = input.trim();
   const at = raw.indexOf("/invite/");
-  if (at < 0) return raw;
-  const tail = raw.slice(at + "/invite/".length).split(/[/?#]/)[0];
+  if (at >= 0) {
+    const tail = raw.slice(at + "/invite/".length).split(/[/?#]/)[0];
+    try {
+      return decodeURIComponent(tail).trim();
+    } catch {
+      return tail.trim();
+    }
+  }
   try {
-    return decodeURIComponent(tail);
+    const url = new URL(raw);
+    return url.searchParams.get("code")?.trim() ?? "";
   } catch {
-    return tail;
+    const queryMatch = raw.match(/[?&]code=([^&#]+)/);
+    if (queryMatch) {
+      try {
+        return decodeURIComponent(queryMatch[1]).trim();
+      } catch {
+        return queryMatch[1].trim();
+      }
+    }
+    return raw;
   }
 }
 
@@ -46,13 +61,13 @@ function RoomCard({ room, past }: { room: RoomSummaryResponse; past: boolean }) 
     room.status === "FINALIZED" ? `/rooms/${room.roomId}/plan` : `/rooms/${room.roomId}`;
   const coordinated = isCoordinated(room);
   const todo =
-    past && room.status !== "EXPIRED" && room.status !== "FINALIZED"
+    past && !coordinated && room.status === "PLANNING"
       ? "다녀온 여행이에요"
       : room.status === "SURVEYING" && !room.mySurveySubmitted
-      ? "내 설문이 남았어요"
-      : !coordinated && room.status === "PLANNING"
-        ? FREE_PLANNING_TEXT
-        : STATUS_TEXT[room.status];
+        ? "내 설문이 남았어요"
+        : !coordinated && room.status === "PLANNING"
+          ? FREE_PLANNING_TEXT
+          : STATUS_TEXT[room.status];
   // 혼자 쓰는 방은 사람 수 대신 혼자라고 적는다
   const who = room.memberCount === 1 ? "혼자" : `${room.memberCount}명`;
   // 비행기 표 모양 카드. 절취선 위는 여행지, 아래는 출발·일정·함께 칸
@@ -113,7 +128,7 @@ export default function RoomsPage() {
         <div>
           <h1 style={{ margin: 0, fontSize: 34 }}>{me.data ? `${me.data.name}님의 여행` : "내 여행"}</h1>
           <p className="muted" style={{ marginTop: 6 }}>
-            {rooms.data ? `준비 중인 여행이 ${now.length}개 있어요` : " "}
+            {rooms.data ? `진행 중인 여행이 ${now.length}개 있어요` : " "}
           </p>
         </div>
 
@@ -141,7 +156,7 @@ export default function RoomsPage() {
         {rooms.data && (
           <section aria-labelledby="now-h">
             <div className="sec-h">
-              <h2 id="now-h">준비 중인 여행</h2>
+              <h2 id="now-h">진행 중인 여행</h2>
               <span className="muted">{now.length}</span>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 16 }}>
