@@ -18,6 +18,8 @@ public record AgendaDetailResponse(
         long votedCount,
         boolean eligible,
         Long myOptionId,
+        // 미투표자를 빼면 만장일치라 지금 이 선지로 확정(V-10)할 수 있으면 그 선지, 아니면 null
+        Long acceptableOptionId,
         List<OptionResult> options) {
 
     /** 선택지 하나와 그 선택지에 투표한 멤버 */
@@ -35,6 +37,7 @@ public record AgendaDetailResponse(
             long votedCount,
             boolean eligible,
             Long myOptionId,
+            Long acceptableOptionId,
             List<OptionResult> options) {
         return new AgendaDetailResponse(
                 agenda.getId(),
@@ -47,6 +50,7 @@ public record AgendaDetailResponse(
                 votedCount,
                 eligible,
                 myOptionId,
+                acceptableOptionId,
                 options);
     }
 }

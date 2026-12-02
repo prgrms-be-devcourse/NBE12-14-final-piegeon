@@ -24,7 +24,9 @@ public enum AgendaErrorCode implements ErrorCode {
     AGENDA_DEADLINE_PASSED(HttpStatus.CONFLICT, "출발일이 되어 안건을 열 수 없습니다."),
     // 같은 방에 같은 제목의 자유 안건이 이미 있음 (V-09). 다시 정하려면 그 안건의 다음 회차(V-04)를 연다
     AGENDA_TITLE_DUPLICATED(HttpStatus.CONFLICT, "같은 제목의 안건이 이미 있습니다."),
-    // 이미 다음 회차가 열림 (V-04)
+    // 최종 확정 안건이거나, 표가 과반에 못 미치거나 갈려서 지금 표로 확정할 수 없음 (V-10)
+    AGENDA_NOT_ACCEPTABLE(HttpStatus.CONFLICT, "과반이 같은 선지에 투표해야 확정할 수 있습니다."),
+    // 이미 다음 회차가 열림 (V-04, V-10)
     AGENDA_ALREADY_REOPENED(HttpStatus.CONFLICT, "이미 다음 회차가 열렸습니다."),
     // 안건이 열린 뒤 합류한 멤버 (V-03, V-07)
     NOT_ELIGIBLE_VOTER(HttpStatus.FORBIDDEN, "이 안건에 투표할 자격이 없습니다."),

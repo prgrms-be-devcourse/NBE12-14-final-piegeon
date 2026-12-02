@@ -24,14 +24,17 @@ public record AgendaListResponse(List<Item> agendas) {
             // 내가 고른 선지. 아직 안 냈으면 null
             Long myOptionId,
             // 결정된 선지. RESOLVED가 아니면 null
-            OptionRef resolvedOption) {
+            OptionRef resolvedOption,
+            // 미투표자를 빼면 만장일치라 지금 이 선지로 확정(V-10)할 수 있으면 그 선지, 아니면 null
+            Long acceptableOptionId) {
 
         public static Item of(
                 AgendaItem agenda,
                 long votedCount,
                 boolean eligible,
                 Long myOptionId,
-                OptionRef resolvedOption) {
+                OptionRef resolvedOption,
+                Long acceptableOptionId) {
             return new Item(
                     agenda.getId(),
                     agenda.getSubject(),
@@ -43,7 +46,8 @@ public record AgendaListResponse(List<Item> agendas) {
                     votedCount,
                     eligible,
                     myOptionId,
-                    resolvedOption);
+                    resolvedOption,
+                    acceptableOptionId);
         }
     }
 }
