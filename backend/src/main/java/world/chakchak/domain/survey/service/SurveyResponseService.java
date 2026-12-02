@@ -69,7 +69,6 @@ public class SurveyResponseService {
 
     @Transactional(readOnly = true)
     public SurveyMeResponse getMemberSurvey(Long roomId, Long userId, Long memberId) {
-        roomService.checkExists(roomId);
         RoomMember requester = roomMemberService.getActiveMember(roomId, userId);
         if (!requester.getRoom().isCoordinated()) {
             throw new BusinessException(RoomErrorCode.ROOM_TYPE_NOT_SUPPORTED);
