@@ -17,9 +17,11 @@ import world.chakchak.domain.room.entity.RoomMember;
 import world.chakchak.global.entity.BaseEntity;
 
 /**
- * 방에 올라온 장소 후보 하나. (테이블 place_candidate, V6, V10)
+ * 방에 올라온 장소 후보 하나. (테이블 place_candidate, V6, V10, V25)
  *
- * <p>투표 없이 자유롭게 등록하고, 칸반 칸은 WANT 반응(PlaceReaction) 수로 계산한다. confirmed_at이 있으면 확정된 장소다.
+ * <p>후보를 자유롭게 등록하고, 칸반 칸은 WANT 반응(PlaceReaction) 수로 계산한다. 조율 방은 등록 시 동적 투표 기한(voting_deadline_at)이
+ * 설정되며, 기한이 지나 미응답 처리(deadline_processed_at)되면 실제 응답자(WANT + NOPE) 과반수 초과로 확정할 수 있다. confirmed_at이
+ * 있으면 확정된 장소다.
  */
 @Entity
 @Table(name = "place_candidate")

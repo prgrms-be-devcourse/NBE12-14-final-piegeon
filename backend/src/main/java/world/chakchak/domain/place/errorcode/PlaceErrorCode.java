@@ -26,7 +26,7 @@ public enum PlaceErrorCode implements ErrorCode {
     // 활동 멤버 전원이 동의하지 않았는데 확정하기 (P-06)
     NOT_FULLY_AGREED(HttpStatus.CONFLICT, "활동 멤버 전원이 동의하지 않았습니다."),
     // 투표 기한이 지난 후보에서 응답자 과반수가 가고 싶어요를 누르지 않았는데 확정하기 (P-06)
-    MAJORITY_NOT_REACHED(HttpStatus.BAD_REQUEST, "응답자 과반수가 가고 싶어해야 확정할 수 있어요"),
+    MAJORITY_NOT_REACHED(HttpStatus.CONFLICT, "응답자 과반수가 가고 싶어해야 확정할 수 있어요"),
     // 사용자가 직접 선택할 수 없는 반응(ABSTAIN 등)을 보냄 (P-04)
     INVALID_PLACE_REACTION(HttpStatus.BAD_REQUEST, "가고 싶어요 또는 별로예요만 선택할 수 있습니다."),
     // 등록자가 아닌데 후보 삭제 (P-07)

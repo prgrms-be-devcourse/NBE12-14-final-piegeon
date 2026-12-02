@@ -944,6 +944,44 @@ class PlaceCandidateServiceTest {
                 assertThat(card.deadlineProcessedAt()).isNotNull();
                 assertThat(card.canConfirm()).isTrue();
             }
+
+            @Test
+            @DisplayName(
+                    "미응답(ABSTAIN) 상태인 멤버가 반응을 취소하면 null 반응이 되고 실제 응답자 수(WANT + NOPE)에서 계속 제외된다")
+            void cancelAbstainReturnsToNullAndStaysExcludedFromResponders() {
+                Room room = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3));
+                RoomMember minsu = saveMember(room, "민수");
+                RoomMember jiyoung = saveMember(room, "지영");
+                RoomMember chulsu = saveMember(room, "철수");
+                long placeId = register(minsu, "place-1").placeId();
+                react(jiyoung, placeId, PlaceReactionType.NOPE);
+                expireAndProcessDeadline(room, placeId);
+
+                PlaceDetailResponse afterCancel = cancel(chulsu, placeId);
+
+                assertThat(afterCancel.abstainCount()).isZero();
+                assertThat(afterCancel.canConfirm()).isFalse();
+                assertThat(afterCancel.reactions())
+                        .filteredOn(r -> r.name().equals("철수"))
+                        .extracting(MemberReaction::reaction)
+                        .containsExactly((ReactionLabel) null);
+
+                // WANT 1, NOPE 1, 철수 null -> respondedCount는 여전히 2명(철수 제외)
+                assertThatThrownBy(() -> pressConfirm(minsu, placeId))
+                        .isInstanceOfSatisfying(
+                                BusinessException.class,
+                                e -> {
+                                    assertThat(e.getErrorCode())
+                                            .isEqualTo(PlaceErrorCode.MAJORITY_NOT_REACHED);
+                                    assertThat(e.getData())
+                                            .isEqualTo(new MajorityNotReachedData(1, 2));
+                                });
+
+                // 지영이 WANT로 바꾸면 철수가 null이어도 응답자 2명 중 2명으로 확정 가능하다
+                PlaceDetailResponse afterWant = press(jiyoung, placeId, PlaceReactionType.WANT);
+                assertThat(afterWant.canConfirm()).isTrue();
+                assertThat(pressConfirm(minsu, placeId).confirmedAt()).isNotNull();
+            }
         }
 
         @Nested
@@ -1142,6 +1180,38 @@ class PlaceCandidateServiceTest {
                                 room.getId(), placeId, minsu.getUser().getId());
                 assertThat(detail.canConfirm()).isFalse();
                 assertThat(detail.abstainCount()).isEqualTo(2);
+            }
+
+            @Test
+            @DisplayName("기한 처리 이후에 합류한 멤버는 상세에서 null 반응으로 보이고 과반수 분모(WANT + NOPE)에서 제외된다")
+            void lateJoinerAfterDeadlineHasNullReactionAndIsExcludedFromMajority() {
+                Room room = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3));
+                RoomMember minsu = saveMember(room, "민수");
+                RoomMember jiyoung = saveMember(room, "지영");
+                RoomMember chulsu = saveMember(room, "철수");
+                long placeId = register(minsu, "place-1").placeId();
+                react(jiyoung, placeId, PlaceReactionType.WANT);
+                react(chulsu, placeId, PlaceReactionType.NOPE);
+                expireAndProcessDeadline(room, placeId);
+
+                // 기한 처리 이후 2명이 새로 합류해도 WANT 2, NOPE 1(2/3 과반수)로 유지된다
+                saveMember(room, "영희");
+                saveMember(room, "동현");
+
+                PlaceDetailResponse detail = getDetail(minsu, placeId);
+
+                assertThat(detail.abstainCount()).isZero();
+                assertThat(detail.canConfirm()).isTrue();
+                assertThat(detail.reactions())
+                        .extracting(MemberReaction::name, MemberReaction::reaction)
+                        .containsExactly(
+                                tuple("민수", ReactionLabel.of(PlaceReactionType.WANT)),
+                                tuple("지영", ReactionLabel.of(PlaceReactionType.WANT)),
+                                tuple("철수", ReactionLabel.of(PlaceReactionType.NOPE)),
+                                tuple("영희", null),
+                                tuple("동현", null));
+
+                assertThat(pressConfirm(minsu, placeId).confirmedAt()).isNotNull();
             }
         }
 

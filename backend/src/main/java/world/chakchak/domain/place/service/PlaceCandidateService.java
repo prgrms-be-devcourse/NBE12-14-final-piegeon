@@ -270,11 +270,12 @@ public class PlaceCandidateService {
     /**
      * 상세 화면의 "나는 여기" 버튼. 가고 싶어요나 별로예요를 누른다. 이미 누른 게 있으면 바꾼다. (P-04)
      *
-     * <p>같은 버튼을 다시 보내면 아무것도 바뀌지 않는다. 응답은 상세와 같은 모양이라 화면을 바로 갱신할 수 있다.
+     * <p>같은 버튼을 다시 보내면 아무것도 바뀌지 않는다. 사용자가 직접 고를 수 없는 반응(ABSTAIN 등)이나 null은 막는다. 응답은 상세와 같은 모양이라 화면을
+     * 바로 갱신할 수 있다.
      *
-     * @throws BusinessException 방이 없으면 ROOM_NOT_FOUND, 활동 멤버가 아니면 FORBIDDEN, 없거나 다른 방의 후보면
-     *     PLACE_CANDIDATE_NOT_FOUND, 방이 PLANNING이 아니면 INVALID_STATUS, 확정된 후보면
-     *     PLACE_ALREADY_CONFIRMED
+     * @throws BusinessException reaction이 null이거나 사용자 선택 불가 값이면 INVALID_PLACE_REACTION, 방이 없으면
+     *     ROOM_NOT_FOUND, 활동 멤버가 아니면 FORBIDDEN, 없거나 다른 방의 후보면 PLACE_CANDIDATE_NOT_FOUND, 방이
+     *     PLANNING이 아니면 INVALID_STATUS, 확정된 후보면 PLACE_ALREADY_CONFIRMED
      */
     @Transactional
     public PlaceDetailResponse react(
@@ -325,12 +326,15 @@ public class PlaceCandidateService {
     }
 
     /**
-     * 다 같이 가고 싶어요 칸의 "확정하기" 버튼. 방에 남아 있는 사람 전원이 가고 싶어요를 누른 장소만 확정된다. (P-06)
+     * 장소 후보의 "확정하기" 버튼. 미응답 처리 전에는 방에 남아 있는 사람 전원이 가고 싶어요를 눌러야 확정되고, 기한이 지나 미응답 처리된 뒤에는
+     * 미응답(ABSTAIN)을 제외한 실제 응답자(WANT + NOPE)의 과반수 초과(WANT * 2 > respondedCount)가 가고 싶어요를 눌렀을 때 확정된다.
+     * (P-06)
      *
      * <p>이미 확정된 장소면 아무것도 바꾸지 않고 같은 응답을 돌려준다.
      *
      * @throws BusinessException 방이 없으면 ROOM_NOT_FOUND, 활동 멤버가 아니면 FORBIDDEN, 방이 PLANNING이 아니면
-     *     INVALID_STATUS, 없거나 다른 방의 후보면 PLACE_CANDIDATE_NOT_FOUND, 아직 전원이 누르지 않았으면 NOT_FULLY_AGREED
+     *     INVALID_STATUS, 없거나 다른 방의 후보면 PLACE_CANDIDATE_NOT_FOUND, 미응답 처리 전에 전원이 누르지 않았으면
+     *     NOT_FULLY_AGREED, 미응답 처리 후 응답자 과반수 초과를 넘기지 못했으면 MAJORITY_NOT_REACHED
      */
     @Transactional
     public PlaceConfirmResponse confirm(Long roomId, Long placeId, Long userId) {

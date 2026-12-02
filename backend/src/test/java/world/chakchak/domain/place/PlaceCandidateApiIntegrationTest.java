@@ -438,7 +438,7 @@ class PlaceCandidateApiIntegrationTest {
             }
 
             @Test
-            @DisplayName("기한 처리 후 응답이 동점이면 400 MAJORITY_NOT_REACHED와 응답 수가 반환된다")
+            @DisplayName("기한 처리 후 응답이 동점이면 409 MAJORITY_NOT_REACHED와 응답 수가 반환된다")
             void rejectsMajorityNotReachedAfterDeadline() throws java.lang.Exception {
                 String cookie = login();
                 long roomId = createRoom(cookie);
@@ -460,7 +460,7 @@ class PlaceCandidateApiIntegrationTest {
 
                 HttpResponse<String> response = confirm(roomId, placeId, cookie);
 
-                assertThat(response.statusCode()).isEqualTo(400);
+                assertThat(response.statusCode()).isEqualTo(409);
                 assertThat(response.body())
                         .contains("\"code\":\"MAJORITY_NOT_REACHED\"")
                         .contains("응답자 과반수가 가고 싶어해야 확정할 수 있어요")
