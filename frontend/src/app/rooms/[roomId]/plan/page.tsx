@@ -20,22 +20,60 @@ export default function PlanPage() {
   const decided = (subject: AgendaSubject) =>
     agendas.data?.agendas.find((a) => a.subject === subject && a.status === "RESOLVED")?.resolvedOption?.label ?? "미정";
   const finalized = room.status === "FINALIZED";
+  const expired = room.status === "EXPIRED";
+  const solo = room.members.length === 1;
   const itemCount = (board.data?.days ?? []).reduce((n, d) => n + d.items.length, 0);
+
+  const heading = !coordinated
+    ? solo
+      ? "내 여행 계획"
+      : "우리 여행 계획"
+    : finalized
+      ? solo
+        ? "여행이 정해졌어요"
+        : "우리 여행이 정해졌어요"
+      : expired
+        ? "닫힌 여행이에요"
+        : "확정되면 이렇게 보여요";
+
+  const subtitle = !coordinated
+    ? "지금까지 짠 일정이에요. 일정에서 언제든 고칠 수 있어요"
+    : finalized
+      ? room.finalizedAt
+        ? solo
+          ? `${dateTimeLabel(room.finalizedAt)}에 확정됐어요`
+          : `${dateTimeLabel(room.finalizedAt)}, 모두 동의했어요`
+        : solo
+          ? "일정이 확정됐어요"
+          : "모두 동의해서 일정이 확정됐어요"
+      : expired
+        ? "방이 닫혀 일정을 확정하지 못했어요. 닫히기 전까지 짠 일정을 볼 수 있어요"
+        : room.status === "REVIEWING"
+          ? "지금 최종 확정 투표 중이에요. 모두 동의하면 이 일정으로 확정돼요"
+          : room.status === "SURVEYING"
+            ? "같이 정하기가 끝나면 일정을 짤 수 있어요. 확정되면 이 모습으로 정리돼요"
+            : "아직 확정 전이에요. 지금까지 짠 일정을 미리 보여 줘요";
+
+  const badge = !coordinated
+    ? ROOM_TYPE_LABEL[room.type]
+    : finalized
+      ? "확정"
+      : expired
+        ? "닫힘"
+        : room.status === "REVIEWING"
+          ? "최종 투표 중"
+          : "확정 전";
+
+  const groupTripPhrase = !coordinated ? "함께 짠 여행" : finalized ? "함께 정한 여행" : expired ? "함께 준비했던 여행" : "함께 준비하는 여행";
 
   return (
     <>
       <div className="head">
         <div>
-          <h1>{!coordinated ? "우리 여행 계획" : finalized ? "우리 여행이 정해졌어요" : "확정되면 이렇게 보여요"}</h1>
-          <p>
-            {!coordinated
-              ? "지금까지 짠 일정이에요. 일정에서 언제든 고칠 수 있어요"
-              : finalized && room.finalizedAt
-                ? `${dateTimeLabel(room.finalizedAt)}, 모두 동의했어요`
-                : "아직 확정 전이에요. 지금까지 짠 일정을 미리 보여 줘요"}
-          </p>
+          <h1>{heading}</h1>
+          <p>{subtitle}</p>
         </div>
-        {!finalized && (
+        {!finalized && !expired && (
           <Link href={`/rooms/${roomId}/schedule`} className="btn btn-line">
             일정으로 돌아가기
           </Link>
@@ -44,12 +82,12 @@ export default function PlanPage() {
       {(board.loading || agendas.loading) && <Loading />}
       {board.error && <Notice kind="err">{board.error.message}</Notice>}
       {board.data && (
-        <article className="pass" aria-label={coordinated ? "확정된 여행 계획" : "여행 계획"}>
+        <article className="pass" aria-label={coordinated && finalized ? "확정된 여행 계획" : "여행 계획"}>
           <div className="pass-top">
             <div className="row" style={{ justifyContent: "space-between" }}>
               <b style={{ fontSize: 20 }}>착착 BOARDING PASS</b>
               <span className="tag" style={{ background: "var(--surface)", color: "var(--ink)" }}>
-                {!coordinated ? ROOM_TYPE_LABEL[room.type] : finalized ? "확정" : "확정 전"}
+                {badge}
               </span>
             </div>
             <h2 style={{ margin: 0, fontSize: 32 }}>{room.name}</h2>
@@ -117,7 +155,7 @@ export default function PlanPage() {
             <span className="row">
               <Faces names={room.members.map((m) => m.name)} />
               <span className="small muted">
-                {room.members.length === 1 ? `${room.members[0]?.name ?? ""}의 혼자 여행` : `${room.members.map((m) => m.name).join(", ")}이 함께 정한 여행`}
+                {solo ? `${room.members[0]?.name ?? ""}의 혼자 여행` : `${room.members.map((m) => m.name).join(", ")} ${room.members.length}명이 ${groupTripPhrase}`}
               </span>
             </span>
             <span className="small muted">{coordinated ? `일정 ${itemCount}개, 1인 예산 ${decided("BUDGET")}` : `일정 ${itemCount}개`}</span>
