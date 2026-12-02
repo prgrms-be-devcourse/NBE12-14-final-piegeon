@@ -114,7 +114,7 @@ class PlaceDeadlineServiceIntegrationTest {
                 assertThat(log.getEntityId()).isEqualTo(candidate.getId());
                 assertThat(log.getEventKind()).isEqualTo(EventKind.PLACE_DEADLINE_PROCESSED);
                 assertThat(log.getActionStatus()).isEqualTo(ActionStatus.UPDATE);
-                assertThat(log.getSummary()).isEqualTo("광장시장: 투표 기한이 지나 미응답 처리됐어요");
+                assertThat(log.getSummary()).isEqualTo("광장시장: 응답 기한이 지나 미응답 처리됐어요");
             }
 
             @Test
@@ -283,7 +283,7 @@ class PlaceDeadlineServiceIntegrationTest {
                                 tuple(
                                         SummaryResponse.Kind.PLACE_DEADLINE_PROCESSED,
                                         1L,
-                                        List.of("광장시장: 투표 기한이 지나 미응답 처리됐어요")));
+                                        List.of("광장시장: 응답 기한이 지나 미응답 처리됐어요")));
             }
         }
     }

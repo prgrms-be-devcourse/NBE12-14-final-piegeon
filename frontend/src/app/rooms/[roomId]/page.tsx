@@ -7,7 +7,7 @@ import { CategoryIcon } from "@/components/CategoryIcon";
 import { PlaceDeadlineNotice } from "@/components/PlaceDeadlineNotice";
 import { Avatar, CheckIcon, CopyButton, Faces, PlaneIcon } from "@/components/ui";
 import { api } from "@/lib/api";
-import { dDay, dateLabel, dateTimeLabel, feedTime, tripLength } from "@/lib/format";
+import { dDay, dateLabel, dateTimeLabel, feedTime, todayKst, tripLength } from "@/lib/format";
 import { topics, useApi } from "@/lib/hooks";
 import type { AgendaListItem, MemoBoardResponse, PlaceBoardResponse, PlaceCandidateItem, RoomDetailResponse, ScheduleBoardResponse } from "@/lib/types";
 
@@ -18,44 +18,138 @@ interface NextStep {
   cta?: string;
 }
 
-function nextStep(room: RoomDetailResponse, mySubmitted: boolean, myTurn: AgendaListItem[], base: string): NextStep {
+const SURVEY_SUBJECTS = ["BUDGET", "STAY", "PACE"];
+
+/** 설문 안건(예산·숙소·하루 속도) 중 가장 최근 회차가 못 정하고 마감된 것의 수. 아무도 다음 회차를 열지 않으면 그대로 남는다 */
+function unresolvedSurveyAgendas(agendas: AgendaListItem[]): number {
+  return SURVEY_SUBJECTS.filter((subject) => {
+    const latest = agendas.filter((a) => a.subject === subject).sort((a, b) => b.round - a.round)[0];
+    return latest?.status === "EXPIRED";
+  }).length;
+}
+
+/** 아직 기한 안이고 확정 전인데 내가 가고 싶어요·별로예요를 고르지 않은 장소 수. 기한이 지나면 미응답으로 처리된다 */
+function placesAwaitingMe(board: PlaceBoardResponse | undefined, memberId: number | undefined): number {
+  if (!board || memberId === undefined) return 0;
+  return board.candidates.filter(
+    (c) =>
+      c.stage !== "CONFIRMED" &&
+      c.deadlineProcessedAt === null &&
+      !c.agreedBy.some((m) => m.memberId === memberId) &&
+      !c.nopedBy.some((m) => m.memberId === memberId),
+  ).length;
+}
+
+function nextStep(
+  room: RoomDetailResponse,
+  mySubmitted: boolean,
+  agendas: AgendaListItem[],
+  pendingPlaces: number,
+  base: string,
+): NextStep {
   const submitted = room.members.filter((m) => m.surveySubmitted).length;
+  const myTurn = agendas.filter((a) => a.status === "VOTING" && a.eligible && a.myOptionId === null);
+  const voteStep: NextStep = { title: `내 선택이 필요한 게 ${myTurn.length}개 있어요`, desc: "모두 같은 걸 골라야 정해져요", href: `${base}/vote`, cta: "정하러 가기" };
   switch (room.status) {
-    case "SURVEYING":
-      if (!mySubmitted)
-        return { title: "설문부터 해 주세요", desc: "1분이면 돼요. 모두 내면 답이 갈린 것만 같이 정해요", href: `${base}/survey`, cta: "설문하러 가기" };
-      if (!room.surveyClosedAt)
+    case "SURVEYING": {
+      if (!room.surveyClosedAt) {
+        const deadlineIsDeparture = Boolean(room.opinionDeadlineAt?.startsWith(`${room.startDate}T00:00`));
+        if (!mySubmitted)
+          return {
+            title: "설문부터 해 주세요",
+            desc: deadlineIsDeparture
+              ? "출발일 0시까지 모두 내야 같이 정하기가 열리고, 못 모이면 방이 닫혀요"
+              : room.opinionDeadlineAt
+                ? `${dateTimeLabel(room.opinionDeadlineAt)}까지 내 주세요. 모두 내면 답이 갈린 것만 같이 정해요`
+                : "1분이면 돼요. 모두 내면 답이 갈린 것만 같이 정해요",
+            href: `${base}/survey`,
+            cta: "설문하러 가기",
+          };
         return {
           title: `설문을 기다리는 중이에요 (${submitted} / ${room.members.length}명)`,
-          desc: room.opinionDeadlineAt ? `${dateTimeLabel(room.opinionDeadlineAt)}까지 모아요` : "모두 내면 같이 정하기가 열려요",
+          desc: deadlineIsDeparture
+            ? "출발일 0시까지 모두 내야 같이 정하기가 열리고, 못 모이면 방이 닫혀요"
+            : room.opinionDeadlineAt
+              ? `${dateTimeLabel(room.opinionDeadlineAt)}까지 모아요`
+              : "모두 내면 같이 정하기가 열려요",
           href: `${base}/survey`,
           cta: "설문 보기",
         };
-      return myTurn.length > 0
-        ? { title: `내 선택이 필요한 게 ${myTurn.length}개 있어요`, desc: "모두 같은 걸 골라야 정해져요", href: `${base}/vote`, cta: "정하러 가기" }
-        : { title: "친구들이 고르는 중이에요", desc: "갈린 것만 남았어요. 의견을 남겨 보세요", href: `${base}/vote`, cta: "같이 정하기 보기" };
+      }
+      // 설문이 마감된 뒤에는 투표가 먼저다. 설문을 안 낸 사람도 투표 자격이 있으면 투표부터 안내한다
+      if (myTurn.length > 0)
+        return mySubmitted ? voteStep : { ...voteStep, desc: "모두 같은 걸 골라야 정해져요. 설문은 마감됐지만 내 의견을 남겨 둘 수 있어요" };
+      const unresolved = unresolvedSurveyAgendas(agendas);
+      if (unresolved > 0)
+        return {
+          title: `못 정한 게 ${unresolved}개 있어요`,
+          desc: "다시 투표를 열어 주세요. 출발일 0시까지 못 정하면 방이 닫혀요",
+          href: `${base}/vote`,
+          cta: "같이 정하러 가기",
+        };
+      if (!mySubmitted)
+        return {
+          title: "설문은 마감됐어요",
+          desc: "그래도 내 의견을 남겨 둘 수 있어요. 예산, 숙소, 하루 속도는 다시 투표할 때부터 선지에 들어가요",
+          href: `${base}/survey`,
+          cta: "설문하러 가기",
+        };
+      return { title: "친구들이 고르는 중이에요", desc: "갈린 것만 남았어요. 의견을 남겨 보세요", href: `${base}/vote`, cta: "같이 정하기 보기" };
+    }
     case "PLANNING":
       // 일정을 짜는 중에도 직접 연 안건에 투표할 수 있다
-      if (myTurn.length > 0)
-        return { title: `내 선택이 필요한 게 ${myTurn.length}개 있어요`, desc: "모두 같은 걸 골라야 정해져요", href: `${base}/vote`, cta: "정하러 가기" };
+      if (myTurn.length > 0) return voteStep;
+      if (pendingPlaces > 0)
+        return {
+          title: `내 응답이 필요한 곳이 ${pendingPlaces}곳 있어요`,
+          desc: "가고 싶어요나 별로예요를 골라 주세요. 응답 기한이 지나면 미응답으로 처리돼요",
+          href: `${base}/places`,
+          cta: "가고 싶은 곳 보기",
+        };
+      const memberCount = room.members.length;
+      const planningDesc =
+        memberCount <= 1
+          ? "가고 싶은 곳을 올려 확정하고 일정을 짜요"
+          : memberCount === 2
+            ? "두 명 모두 가고 싶어하는 곳을 확정하고 일정을 짜요"
+            : "모두 가고 싶어하거나 기한 뒤 최소 2명 응답·과반수가 원하는 곳을 확정해요";
       return {
         title: "가고 싶은 곳을 모아 일정을 짜요",
-        desc: "기한 안에 모두 원하거나, 기한이 지나 2명 이상 응답하고 과반수가 원하는 곳을 확정해서 일정에 넣어요",
+        desc: planningDesc,
         href: `${base}/places`,
         cta: "가고 싶은 곳 보기",
       };
-    case "REVIEWING":
-      return { title: "최종 일정에 동의해 주세요", desc: "모두 동의하면 일정이 잠기고 확정돼요", href: `${base}/schedule`, cta: "일정에서 보기" };
+    case "REVIEWING": {
+      // 일정은 최종 확정 투표를 연 순간 이미 잠겨 있다. 투표를 연 사람은 동의 표가 들어가 있다
+      const final = agendas.find((a) => a.subject === "FINAL_PLAN" && a.status === "VOTING");
+      const desc = "일정은 잠겨 있어요. 모두 동의하면 확정돼요";
+      if (final && final.eligible && final.myOptionId === null)
+        return { title: "동의하거나 반대해 주세요", desc, href: `${base}/schedule`, cta: "일정에서 보기" };
+      return {
+        title: final ? `친구들의 동의를 기다리는 중이에요 (${final.votedCount} / ${final.totalVoter}명)` : "친구들의 동의를 기다리는 중이에요",
+        desc,
+        href: `${base}/schedule`,
+        cta: "일정에서 보기",
+      };
+    }
     case "FINALIZED":
       return { title: "우리 여행이 정해졌어요", desc: room.finalizedAt ? `${dateTimeLabel(room.finalizedAt)}에 확정됐어요` : "", href: `${base}/plan`, cta: "확정된 계획 보기" };
-    case "EXPIRED":
-      // 설문이 마감됐으면 안건까지 열렸다는 뜻이라, 출발일 0시 최종 집계에서 동점이거나 표가 없는 항목이 있었다
+    case "EXPIRED": {
+      // 설문 미마감이면 설문 단계에서 닫혔고, 마감 뒤라면 설문 안건 미결정 또는 출발일 0시까지 일정 미확정으로 닫혔다
+      const expiredDesc = !room.surveyClosedAt
+        ? submitted === 0
+          ? "설문 마감까지 아무도 설문을 내지 않았어요"
+          : "출발일 0시까지 설문이 다 모이지 않았어요"
+        : unresolvedSurveyAgendas(agendas) > 0
+          ? "출발일 0시까지 정하지 못한 항목이 있었어요. 표가 동점이었거나 아무도 고르지 않았어요"
+          : "출발일 0시까지 일정 확정을 마치지 못해 방이 닫혔어요";
       return {
         title: "이 방은 닫혔어요",
-        desc: room.surveyClosedAt
-          ? "출발일 0시까지 정하지 못한 항목이 있었어요. 표가 동점이었거나 아무도 고르지 않았어요"
-          : "설문 마감까지 모두가 답을 내지 않았어요",
+        desc: expiredDesc,
+        href: "/rooms/new",
+        cta: "새 여행방 만들기",
       };
+    }
   }
 }
 
@@ -66,12 +160,16 @@ function nextStep(room: RoomDetailResponse, mySubmitted: boolean, myTurn: Agenda
 function freeNextStep(
   places: PlaceBoardResponse | undefined,
   schedule: ScheduleBoardResponse | undefined,
+  endDate: string,
   base: string,
 ): NextStep | null {
   if (!places || !schedule) return null;
+  const itemCount = schedule.days.reduce((n, d) => n + d.items.length, 0);
+  // 끝난 여행은 더 짤 일이 없어서 다녀온 일정을 다시 보게 한다
+  if (endDate < todayKst())
+    return { title: "다녀온 여행이에요", desc: itemCount > 0 ? `일정에 ${itemCount}곳을 넣었어요` : "", href: `${base}/schedule`, cta: "일정 다시 보기" };
   const placeCount = places.candidates.length;
   const filled = schedule.days.filter((d) => d.items.length > 0);
-  const itemCount = schedule.days.reduce((n, d) => n + d.items.length, 0);
   if (placeCount === 0)
     return { title: "가고 싶은 곳부터 올려요", desc: "올린 곳은 바로 일정에 넣을 수 있어요", href: `${base}/places`, cta: "장소 올리러 가기" };
   if (itemCount === 0)
@@ -102,8 +200,7 @@ function CoordinatedHome() {
   const agendas = useApi(`agendas:${roomId}`, () => api.agendas(roomId), { live: true, topic: topics.agendas });
   const board = useApi(`board:${roomId}`, () => api.placeBoard(roomId), { live: true, topic: topics.places });
 
-  const myTurn = (agendas.data?.agendas ?? []).filter((a) => a.status === "VOTING" && a.eligible && a.myOptionId === null);
-  const step = nextStep(room, Boolean(myMember?.surveySubmitted), myTurn, base);
+  const step = nextStep(room, Boolean(myMember?.surveySubmitted), agendas.data?.agendas ?? [], placesAwaitingMe(board.data, myMember?.memberId), base);
   const confirmed = (board.data?.candidates ?? []).filter((c) => c.stage === "CONFIRMED");
   const inviteUrl = typeof window === "undefined" ? "" : `${window.location.origin}/invite/${room.inviteCode}`;
 
@@ -114,8 +211,8 @@ function CoordinatedHome() {
 
         <StepLine step={step} />
 
-        {/* 나중에 들어온 멤버도 홈에서 바로 응답 기한과 미응답 처리를 본다. 장소를 고르는 단계 전후에만 보인다 */}
-        {(room.status === "SURVEYING" || room.status === "PLANNING") && (
+        {/* 나중에 들어온 멤버도 홈에서 바로 응답 기한과 미응답 처리를 본다. 장소를 고르는 단계에서만 보인다 */}
+        {room.status === "PLANNING" && (
           <PlaceDeadlineNotice startDate={room.startDate} variant="compact" href={`${base}/places`} />
         )}
 
@@ -197,7 +294,7 @@ function FreeHome() {
   const board = useApi(`board:${roomId}`, () => api.placeBoard(roomId), { live: true, topic: topics.places });
   const schedule = useApi(`schedule:${roomId}`, () => api.schedule(roomId), { live: true, topic: topics.schedule });
 
-  const step = freeNextStep(board.data, schedule.data, base);
+  const step = freeNextStep(board.data, schedule.data, room.endDate, base);
   const places = board.data?.candidates ?? [];
   const inviteUrl = typeof window === "undefined" ? "" : `${window.location.origin}/invite/${room.inviteCode}`;
 
@@ -269,7 +366,7 @@ function MemoPreview({ board, base }: { board: MemoBoardResponse | undefined; ba
       <div className="sec-h">
         <h2 id="memo-h">메모 보드</h2>
         <Link href={`${base}/memo`} style={{ fontSize: 14, textDecoration: "none" }}>
-          {board.categories.length > 0 ? `메모 ${memoCount}개 모두 보기` : "메모 보드 열기"}
+          {memoCount > 0 ? `메모 ${memoCount}개 모두 보기` : "메모 보드 열기"}
         </Link>
       </div>
       {board.categories.length === 0 ? (
