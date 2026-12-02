@@ -58,8 +58,8 @@ public class RoomService {
                         .orElseThrow(
                                 () -> new BusinessException(RoomErrorCode.INVITE_CODE_NOT_FOUND));
 
-        NotJoinableReason notJoinableReason = resolveNotJoinableReason(room.getId(), userId);
         long memberCount = roomMemberRepository.countByRoom_IdAndLeftAtIsNull(room.getId());
+        NotJoinableReason notJoinableReason = resolveNotJoinableReason(room, memberCount, userId);
         return InvitePreviewResponse.from(room, memberCount, notJoinableReason);
     }
 
@@ -94,18 +94,31 @@ public class RoomService {
         return new JoinRoomResponse(room.getId(), member.getId(), room.isSurveyRequiredOnJoin());
     }
 
-    private NotJoinableReason resolveNotJoinableReason(Long roomId, Long userId) {
-        if (userId == null) {
-            return NotJoinableReason.LOGIN_REQUIRED;
+    /**
+     * 합류 API가 거절할 사유를 미리 알려 준다. 이미 멤버면 만료·정원과 상관없이 방에 들어갈 수 있어야 해서 멤버 이력을 먼저 본다. 비로그인이어도 만료·정원은
+     * 누구에게나 같으니 로그인보다 먼저 알려 가입까지 마친 뒤에 막히지 않게 한다.
+     */
+    private NotJoinableReason resolveNotJoinableReason(Room room, long memberCount, Long userId) {
+        if (userId != null) {
+            NotJoinableReason memberReason =
+                    roomMemberRepository
+                            .findByRoom_IdAndUser_Id(room.getId(), userId)
+                            .map(member ->
+                                    member.getLeftAt() == null
+                                            ? NotJoinableReason.ALREADY_MEMBER
+                                            : NotJoinableReason.REJOIN_NOT_ALLOWED)
+                            .orElse(null);
+            if (memberReason != null) {
+                return memberReason;
+            }
         }
-
-        return roomMemberRepository
-                .findByRoom_IdAndUser_Id(roomId, userId)
-                .map(member ->
-                        member.getLeftAt() == null
-                                ? NotJoinableReason.ALREADY_MEMBER
-                                : NotJoinableReason.REJOIN_NOT_ALLOWED)
-                .orElse(null);
+        if (room.getStatus() == RoomStatus.EXPIRED) {
+            return NotJoinableReason.ROOM_EXPIRED;
+        }
+        if (memberCount >= room.getMaxCapacity()) {
+            return NotJoinableReason.ROOM_CAPACITY_EXCEEDED;
+        }
+        return userId == null ? NotJoinableReason.LOGIN_REQUIRED : null;
     }
 
     @Transactional(readOnly = true)

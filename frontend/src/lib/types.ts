@@ -23,7 +23,7 @@ export type RoomStatus = "SURVEYING" | "PLANNING" | "REVIEWING" | "FINALIZED" | 
  * 설문·안건 대신 메모 보드를 쓴다. 혼자 가는 여행도 자유 방으로 만든다(ADR 0002)
  */
 export type RoomType = "COORDINATED" | "FREE";
-export type NotJoinableReason = "LOGIN_REQUIRED" | "ALREADY_MEMBER" | "REJOIN_NOT_ALLOWED";
+export type NotJoinableReason = "LOGIN_REQUIRED" | "ALREADY_MEMBER" | "REJOIN_NOT_ALLOWED" | "ROOM_EXPIRED" | "ROOM_CAPACITY_EXCEEDED";
 
 export interface CreateRoomRequest {
   name: string;
@@ -42,6 +42,8 @@ export interface InvitePreviewResponse {
   endDate: string;
   type: RoomType;
   status: RoomStatus;
+  /** 설문을 마감한 시각. SURVEYING이어도 값이 있으면 설문은 끝나고 갈린 것을 정하는 중이다 */
+  surveyClosedAt: string | null;
   memberCount: number;
   joinable: boolean;
   notJoinableReason: NotJoinableReason | null;
