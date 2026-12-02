@@ -3,7 +3,15 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { dateLabel, dateTimeLabel, nowKst } from "@/lib/format";
-import { durationLabel, placeDeadlinePhases, placeVotingDeadline, postDeadlineRuleSentence, type PlaceDeadlinePhaseRange } from "@/lib/place-deadline";
+import {
+  durationLabel,
+  placeDeadlineCompactSub,
+  placeDeadlinePhases,
+  placeDeadlineSoloSuffix,
+  placeVotingDeadline,
+  postDeadlineRuleSentence,
+  type PlaceDeadlinePhaseRange,
+} from "@/lib/place-deadline";
 
 /** 지금 한국 시각. 안내의 남은 기간이 화면을 열어 둔 사이에도 맞도록 1분마다 다시 잰다 */
 export function useNowKst(intervalMs = 60_000): string {
@@ -89,7 +97,7 @@ export function PlaceDeadlineNotice({
         출발 시각이 지나 새로 올라오는 후보는 <b>바로 응답이 마감</b>돼요
       </>
     );
-    sub = memberCount !== undefined ? postDeadlineRuleSentence(memberCount) : "최소 2명이 응답하고, 응답한 사람 과반수가 가고 싶어하면 확정돼요";
+    sub = postDeadlineRuleSentence(memberCount);
   } else if (variant === "compact") {
     title =
       est.phase === "DEPARTURE" ? (
@@ -101,10 +109,7 @@ export function PlaceDeadlineNotice({
           지금 올라오는 후보는 <b>{duration}</b> 안에 응답해 주세요
         </>
       );
-    sub =
-      memberCount !== undefined
-        ? `기한까지 응답하지 않으면 미응답 처리돼요. ${postDeadlineRuleSentence(memberCount)}`
-        : "기한까지 응답하지 않으면 미응답 처리되고, 그 뒤엔 최소 2명이 응답하고 응답자 과반수가 가고 싶어하면 확정돼요";
+    sub = placeDeadlineCompactSub(memberCount);
   } else {
     title =
       est.phase === "DEPARTURE" ? (
@@ -144,8 +149,7 @@ export function PlaceDeadlineNotice({
             </li>
           )}
           <li>
-            미응답 처리된 뒤에도 확정되기 전까지는 표시를 고르거나 바꿀 수 있어요
-            {memberCount === undefined ? ". 올린 사람 혼자서는 확정할 수 없어요(멤버가 1명인 방은 예외)" : memberCount > 2 ? ". 올린 사람 혼자서는 확정할 수 없어요" : ""}
+            미응답 처리된 뒤에도 확정되기 전까지는 표시를 고르거나 바꿀 수 있어요{placeDeadlineSoloSuffix(memberCount)}
           </li>
         </ul>
       )}

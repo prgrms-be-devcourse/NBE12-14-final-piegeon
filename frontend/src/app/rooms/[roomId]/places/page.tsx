@@ -8,7 +8,16 @@ import { Avatar, Faces, Loading, Notice } from "@/components/ui";
 import { ApiError, api, errorMessage } from "@/lib/api";
 import { dateTimeLabel, feedTime, nowKst, remaining, withObject } from "@/lib/format";
 import { topics, useApi } from "@/lib/hooks";
-import { postDeadlineConfirmation, postDeadlineRuleSentence } from "@/lib/place-deadline";
+import {
+  confirmReadyNotice,
+  confirmRuleLead,
+  postDeadlineConfirmTag,
+  postDeadlineConfirmation,
+  postDeadlineReactionHint,
+  postDeadlineRuleSentence,
+  preDeadlineReactionHint,
+  wantChangeWarningBody,
+} from "@/lib/place-deadline";
 import type { PlaceCandidateItem, PlaceDetailResponse, PlaceReactionType, PlaceSearchItem, PlaceStage, RoomStatus } from "@/lib/types";
 
 const COLUMNS: { stage: PlaceStage; title: string; desc: string }[] = [
@@ -141,20 +150,6 @@ const EMPTY_PLACE_COPY: Record<RoomStatus, { title: string; desc: string }> = {
   EXPIRED: { title: "올라온 곳이 없어요", desc: "방이 닫혀 장소를 모을 수 없어요" },
 };
 
-/** 기한 뒤 확정 가능할 때 카드·패널 꼬리표. 1~2인 방이나 전원 동의 상태에서는 '과반수' 표현을 쓰지 않는다 */
-function postDeadlineConfirmTag(memberCount?: number, stage?: PlaceStage): string {
-  if (memberCount !== undefined && memberCount <= 2) return "확정 가능";
-  if (stage === "FULL") return "확정 가능";
-  return "과반수 확정 가능";
-}
-
-/** 머리말의 확정 규칙. 최소 응답자 수가 min(2, 멤버 수)라서 1~2명 방은 기한 전후 규칙이 사실상 같다 */
-function confirmRuleLead(memberCount?: number): string {
-  if (memberCount === 1) return "'가고 싶어요'를 누른 곳은 확정해서 일정에 넣을 수 있어요";
-  if (memberCount === 2) return "둘 다 가고 싶어하면 확정해서 일정에 넣을 수 있어요";
-  return "기한 전엔 모두 가고 싶어하면, 기한이 지나면 최소 2명이 응답하고 응답자 과반수가 가고 싶어할 때 확정해서 일정에 넣을 수 있어요";
-}
-
 // 표시 종류별 묶음. 순서대로 보여 주고, 아무도 없는 묶음은 줄을 그리지 않는다
 const REACTION_GROUPS: { key: PlaceReactionType | "NONE"; label: string }[] = [
   { key: "WANT", label: "가고 싶어요" },
@@ -196,54 +191,10 @@ function ReactionSummary({
   // 최종 투표 중에는 기한이 멈췄다가 돌아올 때 늘어나고, 확정·종료된 방에서는 표시·확정을 못 하므로 안내하지 않는다
   if (planning && !confirmed) {
     if (processed) {
-      // 서버 canConfirm을 따르고, 몇 명 더 필요한지·마음을 바꿔야 하는지만 같은 식으로 계산한다
-      const rule = postDeadlineConfirmation(wantCount, nopeCount, detail.activeMemberCount);
-      if (detail.canConfirm) {
-        if (detail.activeMemberCount === 1) {
-          hint = "기한이 지났지만 '가고 싶어요'를 눌러서 바로 확정할 수 있어요";
-        } else if (detail.activeMemberCount === 2) {
-          hint = "기한이 지났지만 두 명 모두 가고 싶어해서 확정할 수 있어요";
-        } else if (wantCount >= detail.activeMemberCount) {
-          hint = "기한이 지나 미응답 처리됐어요. 모두 가고 싶어해서 확정할 수 있어요";
-        } else {
-          hint = "기한이 지나 미응답 처리됐어요. 응답자 과반수가 가고 싶어해서 확정할 수 있어요";
-        }
-      } else if (detail.activeMemberCount === 1) {
-        hint = rule.needsFlip
-          ? "기한이 지나 미응답 처리됐어요. 혼자 쓰는 방이라 '가고 싶어요'로 바꾸면 바로 확정할 수 있어요"
-          : "기한이 지나 미응답 처리됐어요. 혼자 쓰는 방이라 '가고 싶어요'를 누르면 바로 확정할 수 있어요";
-      } else if (detail.activeMemberCount === 2) {
-        if (rule.needsFlip) {
-          if (wantCount === 1) {
-            hint = "기한이 지나 미응답 처리됐어요. 두 명 모두 가고 싶어해야 해서 '별로예요'를 누른 1명이 마음을 바꿔야 확정할 수 있어요";
-          } else if (rule.flipsNeeded >= 2) {
-            hint = "기한이 지나 미응답 처리됐어요. 두 명 모두 '가고 싶어요'로 바꿔야 확정할 수 있어요";
-          } else {
-            hint =
-              "기한이 지나 미응답 처리됐어요. 두 명 모두 가고 싶어해야 해서 '별로예요'를 누른 1명이 마음을 바꾸고 나머지 1명도 '가고 싶어요'를 눌러야 확정할 수 있어요";
-          }
-        } else {
-          hint =
-            rule.needed === 1
-              ? "기한이 지나 미응답 처리됐어요. 두 명 모두 '가고 싶어요'를 눌러야 확정할 수 있어요. 1명 더 필요해요"
-              : "기한이 지나 미응답 처리됐어요. 두 명 모두 '가고 싶어요'를 눌러야 확정할 수 있어요";
-        }
-      } else if (rule.needsFlip) {
-        hint = `기한이 지나 미응답 처리됐어요. 응답자 ${rule.responded}명 중 '별로예요'가 많아 ${rule.flipsNeeded}명이 '가고 싶어요'로 바꿔야 확정할 수 있어요`;
-      } else if (rule.lacksResponders) {
-        hint = `기한이 지나 미응답 처리됐어요. 최소 ${rule.minResponders}명이 응답하고 응답자 과반수가 가고 싶어해야 확정할 수 있어요. 지금 응답 ${rule.responded}명, '가고 싶어요'가 ${rule.needed}명 더 필요해요`;
-      } else {
-        hint = `기한이 지나 미응답 처리됐어요. 응답자 ${rule.responded}명 중 과반수가 가고 싶어해야 확정할 수 있어요. '가고 싶어요'가 ${rule.needed}명 더 필요해요`;
-      }
+      // 서버 canConfirm을 따르고, 몇 명 더 필요한지·마음을 바꿔야 하는지만 place-deadline.ts 한 곳에서 계산한다
+      hint = postDeadlineReactionHint(wantCount, nopeCount, detail.activeMemberCount, detail.canConfirm);
     } else {
-      // 모두 원하면 아래 확정 상자가 알려 준다. 그 전까지만 몇 명 남았는지 적는다
-      const left = detail.activeMemberCount - detail.agreeCount;
-      if (left > 0) {
-        hint =
-          detail.activeMemberCount === 1
-            ? "'가고 싶어요'를 누르면 바로 확정할 수 있어요"
-            : `모두 가고 싶어하면 확정할 수 있어요. ${left}명 남았어요`;
-      }
+      hint = preDeadlineReactionHint(detail.agreeCount, detail.activeMemberCount);
       if (detail.votingDeadlineAt) {
         const due = endsAtDeparture ? `출발일 0시(${dateTimeLabel(detail.votingDeadlineAt)})` : dateTimeLabel(detail.votingDeadlineAt);
         deadlineNote = `${due}까지 응답하지 않으면 미응답 처리돼요. ${postDeadlineRuleSentence(detail.activeMemberCount)}`;
@@ -695,23 +646,11 @@ function PlacePanel({
       const after = d && deadlineProcessedAt ? postDeadlineConfirmation(wantCount - 1, isCancel ? nopeCount : nopeCount + 1, d.activeMemberCount) : null;
       const losesConfirmability = deadlineProcessedAt ? (after ? !after.canConfirm : true) : true;
       const activeMembers = d?.activeMemberCount ?? memberCount;
-      const postDeadlineBody =
-        activeMembers === 1
-          ? `지금은 확정할 수 있는 곳이에요. ${isCancel ? "지우면" : "바꾸면"} 다시 '가고 싶어요'를 누를 때까지 확정할 수 없어요.`
-          : activeMembers === 2
-            ? `지금은 두 명 모두 가고 싶어해서 확정할 수 있는 곳이에요. ${isCancel ? "지우면" : "바꾸면"} 다시 두 명 모두 '가고 싶어요'를 누를 때까지 확정할 수 없어요.`
-            : after?.lacksResponders
-              ? `지금은 확정할 수 있는 곳이에요. ${isCancel ? "지우면" : "바꾸면"} 응답자가 ${after.minResponders}명보다 적어져서, 다시 최소 ${after.minResponders}명이 응답하고 응답자 과반수가 가고 싶어할 때까지 확정할 수 없어요.`
-              : `지금은 응답자 과반수가 가고 싶어해서 확정할 수 있는 곳이에요. ${isCancel ? "지우면" : "바꾸면"} 과반수가 깨져서 다시 과반수가 될 때까지 확정할 수 없어요.`;
-      const preDeadlineBody =
-        activeMembers === 1
-          ? `지금은 확정할 수 있는 곳이에요. ${isCancel ? "지우면" : "바꾸면"} 다시 '가고 싶어요'를 누를 때까지 확정할 수 없어요.`
-          : `지금은 모두 가고 싶어하는 곳이에요. ${isCancel ? "지우면" : "바꾸면"} '다 같이 가고 싶어요'에서 빠지고, 다시 모두 누를 때까지 확정할 수 없어요.`;
       if (
         losesConfirmability &&
         !(await confirm({
           title: isCancel ? "'가고 싶어요'를 지울까요?" : "'별로예요'로 바꿀까요?",
-          body: deadlineProcessedAt ? postDeadlineBody : preDeadlineBody,
+          body: wantChangeWarningBody({ deadlineProcessed: Boolean(deadlineProcessedAt), activeMembers, isCancel, after }),
           confirmLabel: isCancel ? "지우기" : "바꾸기",
         }))
       ) {
@@ -788,13 +727,7 @@ function PlacePanel({
 
         {room.status === "PLANNING" && !confirmed && canConfirm && (
           <div className="notice ok stack" style={{ gap: 8 }}>
-            <span>
-              {deadlineProcessedAt && stage !== "FULL"
-                ? "응답자 과반수가 가고 싶어해요. 확정하면 일정에 넣을 수 있어요"
-                : (d?.activeMemberCount ?? memberCount) === 1
-                  ? "'가고 싶어요'를 눌렀어요. 확정하면 일정에 넣을 수 있어요"
-                  : "모두 가고 싶어해요. 확정하면 일정에 넣을 수 있어요"}
-            </span>
+            <span>{confirmReadyNotice(Boolean(deadlineProcessedAt), stage, d?.activeMemberCount ?? memberCount)}</span>
             <button
               type="button"
               className="btn btn-accent"

@@ -69,3 +69,6 @@ jobs:
       # next build도 타입을 보지만, 따로 돌려서 tsconfig의 include 전체를 같은 규칙으로 한 번 더 본다.
       - name: 타입 검사
         run: npm run typecheck
+
+      - name: 단위 테스트
+        run: npm test
