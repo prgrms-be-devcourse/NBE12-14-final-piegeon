@@ -12,16 +12,20 @@ import type { ActivityCode, Pace, StayType, SurveyOptionsResponse } from "@/lib/
 
 export default function SurveyPage() {
   const { roomId, room, myMember, reloadRoom } = useRoom();
-  const isSurveyClosed = Boolean(room.surveyClosedAt);
   const [selectedMemberId, setSelectedMemberId] = useState<number | null>(myMember?.memberId ?? null);
   useEffect(() => {
+    if (selectedMemberId !== null && !room.members.some((member) => member.memberId === selectedMemberId)) {
+      setSelectedMemberId(myMember?.memberId ?? null);
+      return;
+    }
     if (selectedMemberId === null && myMember?.memberId) setSelectedMemberId(myMember.memberId);
-  }, [myMember?.memberId, selectedMemberId]);
+  }, [myMember?.memberId, room.members, selectedMemberId]);
   const options = useApi("survey-options", api.surveyOptions);
   const submitted = Boolean(myMember?.surveySubmitted);
   const selectedMemberSubmitted = room.members.some(
     (member) => member.memberId === selectedMemberId && member.surveySubmitted,
   );
+  const showMyForm = !submitted && selectedMemberId === myMember?.memberId;
 
   return (
     <>
@@ -41,11 +45,8 @@ export default function SurveyPage() {
 
       {options.loading && <Loading />}
       {options.error && <Notice kind="err">{options.error.message}</Notice>}
-      {options.data &&
-        (!submitted && selectedMemberId === myMember?.memberId ? (
-          room.status === "FINALIZED" || room.status === "EXPIRED" ? (
-          <Notice>이 방은 설문을 더 받지 않아요.</Notice>
-          ) : (
+      {options.data && !submitted && room.status !== "FINALIZED" && room.status !== "EXPIRED" && (
+        <div hidden={!showMyForm}>
           <SurveyForm
             options={options.data}
             onDone={async () => {
@@ -53,12 +54,17 @@ export default function SurveyPage() {
               requestRefresh();
             }}
           />
-          )
-        ) : submitted || selectedMemberSubmitted ? (
-          <SurveyResultCard memberId={selectedMemberId ?? myMember?.memberId ?? null} />
-        ) : (
-          <Notice>제출한 멤버를 선택하면 설문 응답을 볼 수 있어요.</Notice>
-        ))}
+        </div>
+      )}
+      {options.data && showMyForm && (room.status === "FINALIZED" || room.status === "EXPIRED") && (
+        <Notice>이 방은 설문을 더 받지 않아요.</Notice>
+      )}
+      {options.data && !showMyForm && (submitted || selectedMemberSubmitted) && (
+        <SurveyResultCard memberId={selectedMemberId ?? myMember?.memberId ?? null} />
+      )}
+      {options.data && !showMyForm && !submitted && !selectedMemberSubmitted && (
+        <Notice>제출한 멤버를 선택하면 설문 응답을 볼 수 있어요.</Notice>
+      )}
     </>
   );
 }
@@ -113,12 +119,9 @@ function SubmitStatus({ selectedMemberId, onSelect }: { selectedMemberId: number
         {members.map((m) => {
           const me = myMember?.memberId === m.memberId;
           const status = m.surveySubmitted ? "제출 완료" : "아직 안 냈어요";
-          return (
-            // 화면 읽기 프로그램에는 "이름 (나), 제출 완료"처럼 글자로 읽힌다. 아바타와 칸막이는 읽지 않는다
-            <li key={m.memberId} className={`${m.surveySubmitted ? "sv-pill done" : "sv-pill wait"}${selectedMemberId === m.memberId ? " selected" : ""}`}>
-              {(isSurveyClosed && m.surveySubmitted) || (me && !m.surveySubmitted) ? (
-                <button type="button" onClick={() => onSelect(m.memberId)} aria-pressed={selectedMemberId === m.memberId}
-                        style={{ display: "inline-flex", alignItems: "center", gap: "inherit", background: "none", border: "none", padding: 0, font: "inherit", color: "inherit", cursor: "pointer" }}>
+          // 화면 읽기 프로그램에는 "이름 (나), 제출 완료"처럼 글자로 읽힌다. 아바타와 칸막이는 읽지 않는다
+          const chipContent = (
+            <>
               <span className="st-av" aria-hidden="true">
                 <Avatar name={m.name} />
                 {m.surveySubmitted ? <span className="st-bd"><CheckIcon /></span> : <span className="st-bd w" />}
@@ -127,20 +130,22 @@ function SubmitStatus({ selectedMemberId, onSelect }: { selectedMemberId: number
               <span className="sep" aria-hidden="true" />
               <span className="sr-only">, </span>
               <span className="st">{status}</span>
-              </button>
-              ) : <>
-              <span className="st-av" aria-hidden="true">
-                <Avatar name={m.name} />
-                {m.surveySubmitted ? <span className="st-bd"><CheckIcon /></span> : <span className="st-bd w" />}
-              </span>
-              <span className="nm">
-                {m.name}
-                {me && <span className="me-mark">(나)</span>}
-              </span>
-              <span className="sep" aria-hidden="true" />
-              <span className="sr-only">, </span>
-              <span className="st">{status}</span>
-              </>}
+            </>
+          );
+          const clickable = (isSurveyClosed && m.surveySubmitted) || (isSurveyClosed && me && !m.surveySubmitted);
+          const selected = isSurveyClosed && selectedMemberId === m.memberId;
+          return (
+            <li key={m.memberId} className={`sv-pill${m.surveySubmitted ? " done" : " wait"}${clickable ? " interactive" : ""}`}>
+              {clickable ? (
+                <button
+                  type="button"
+                  className={`sv-pill-button ${m.surveySubmitted ? "done" : "wait"}${selected ? " selected" : ""}`}
+                  onClick={() => onSelect(m.memberId)}
+                  aria-pressed={selected}
+                >
+                  {chipContent}
+                </button>
+              ) : chipContent}
             </li>
           );
         })}
@@ -157,6 +162,7 @@ function SurveyResultCard({ memberId }: { memberId: number | null }) {
   );
   const target = room.members.find((member) => member.memberId === memberId);
   if (mine.loading) return <Loading />;
+  if (mine.error) return <Notice kind="err">{mine.error.message}</Notice>;
   if (!mine.data) {
     return <Notice kind="ok">설문을 냈어요. 모두 내면 갈린 것만 같이 정하기에 올라와요.</Notice>;
   }
