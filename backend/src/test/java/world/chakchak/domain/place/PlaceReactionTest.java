@@ -65,6 +65,19 @@ class PlaceReactionTest {
 
                 assertThat(reaction.isWant()).isFalse();
             }
+
+            @Test
+            @DisplayName("미응답 반응은 WANT가 아니고 사용자가 직접 선택할 수 없다")
+            void abstainIsNotWantAndNotUserSelectable() {
+                PlaceReaction reaction =
+                        PlaceReaction.create(candidate, member, PlaceReactionType.ABSTAIN);
+
+                assertThat(reaction.isWant()).isFalse();
+                assertThat(PlaceReactionType.ABSTAIN.getLabel()).isEqualTo("미응답");
+                assertThat(PlaceReactionType.ABSTAIN.isUserSelectable()).isFalse();
+                assertThat(PlaceReactionType.WANT.isUserSelectable()).isTrue();
+                assertThat(PlaceReactionType.NOPE.isUserSelectable()).isTrue();
+            }
         }
     }
 

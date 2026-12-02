@@ -12,6 +12,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Optional;
 import java.util.UUID;
@@ -27,6 +28,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import world.chakchak.IntegrationTest;
 import world.chakchak.domain.place.dto.GooglePlace;
 import world.chakchak.domain.place.repository.PlaceCandidateRepository;
+import world.chakchak.domain.place.service.PlaceDeadlineService;
 import world.chakchak.domain.place.service.PlaceSearchClient;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomMember;
@@ -45,6 +47,7 @@ class PlaceCandidateApiIntegrationTest {
 
     @Autowired private RoomRepository roomRepository;
     @Autowired private PlaceCandidateRepository placeCandidateRepository;
+    @Autowired private PlaceDeadlineService placeDeadlineService;
     @Autowired private JdbcTemplate jdbcTemplate;
     @Autowired private RoomMemberRepository roomMemberRepository;
     @Autowired private UserRepository userRepository;
@@ -81,6 +84,10 @@ class PlaceCandidateApiIntegrationTest {
                         .contains("\"agreeCount\":1")
                         .contains("\"nopeCount\":0")
                         .contains("\"nopedBy\":[]")
+                        .contains("\"abstainCount\":0")
+                        .containsPattern("\"votingDeadlineAt\":\"\\d{4}-\\d{2}-\\d{2}T")
+                        .contains("\"deadlineProcessedAt\":null")
+                        .contains("\"canConfirm\":true")
                         .contains("\"name\":\"여행자\"");
                 assertThat(placeCandidateRepository.countByRoom(room(roomId))).isEqualTo(1);
             }
@@ -337,6 +344,22 @@ class PlaceCandidateApiIntegrationTest {
                 assertThat(unknown.statusCode()).isEqualTo(400);
                 assertThat(unknown.body()).contains("\"code\":\"INVALID_INPUT\"");
             }
+
+            @Test
+            @DisplayName("reaction에 ABSTAIN을 보내면 400 INVALID_PLACE_REACTION이다")
+            void rejectsAbstainReaction() throws java.lang.Exception {
+                String cookie = login();
+                long roomId = createRoom(cookie);
+                given(placeSearchClient.findById("place-1"))
+                        .willReturn(Optional.of(googlePlace("place-1")));
+                long placeId = placeIdFrom(register(roomId, "place-1", cookie).body());
+
+                HttpResponse<String> response =
+                        send("PUT", roomId, placeId, "{\"reaction\":\"ABSTAIN\"}", cookie);
+
+                assertThat(response.statusCode()).isEqualTo(400);
+                assertThat(response.body()).contains("\"code\":\"INVALID_PLACE_REACTION\"");
+            }
         }
     }
 
@@ -363,6 +386,44 @@ class PlaceCandidateApiIntegrationTest {
                         .contains("\"placeId\":" + placeId)
                         .containsPattern("\"confirmedAt\":\"\\d{4}-\\d{2}-\\d{2}T");
             }
+
+            @Test
+            @DisplayName("기한 처리 후 미응답자가 있어도 최소 2명 이상 응답하고 과반수가 가고 싶어요면 200 PLACE_CONFIRMED로 확정된다")
+            void confirmsByMajorityAfterDeadlineProcessed() throws java.lang.Exception {
+                String cookie = login();
+                long roomId = createRoom(cookie);
+                given(placeSearchClient.findById("place-1"))
+                        .willReturn(Optional.of(googlePlace("place-1")));
+                long placeId = placeIdFrom(register(roomId, "place-1", cookie).body());
+                String secondCookie = login();
+                joinOtherWithCookie(roomId, secondCookie);
+                assertThat(
+                                send(
+                                                "PUT",
+                                                roomId,
+                                                placeId,
+                                                "{\"reaction\":\"WANT\"}",
+                                                secondCookie)
+                                        .statusCode())
+                        .isEqualTo(200);
+                joinOther(roomId);
+                jdbcTemplate.update(
+                        "UPDATE place_candidate SET voting_deadline_at = ? WHERE id = ?",
+                        LocalDateTime.now(clock).minusMinutes(5),
+                        placeId);
+                placeDeadlineService.processRoomDeadlines(roomId);
+
+                HttpResponse<String> detail = get(roomId, "/" + placeId, cookie);
+                assertThat(detail.body())
+                        .contains("\"abstainCount\":1")
+                        .contains("\"canConfirm\":true")
+                        .contains("\"value\":\"ABSTAIN\",\"label\":\"미응답\"");
+
+                HttpResponse<String> response = confirm(roomId, placeId, cookie);
+
+                assertThat(response.statusCode()).isEqualTo(200);
+                assertThat(response.body()).contains("\"code\":\"PLACE_CONFIRMED\"");
+            }
         }
 
         @Nested
@@ -385,6 +446,69 @@ class PlaceCandidateApiIntegrationTest {
                         .contains("\"code\":\"NOT_FULLY_AGREED\"")
                         .contains("\"agreeCount\":1")
                         .contains("\"activeMemberCount\":2");
+            }
+
+            @Test
+            @DisplayName("기한 처리 후 2인 이상 방에서 1명만 응답했으면 409 INSUFFICIENT_RESPONDERS와 응답 수가 반환된다")
+            void rejectsInsufficientRespondersAfterDeadline() throws java.lang.Exception {
+                String cookie = login();
+                long roomId = createRoom(cookie);
+                given(placeSearchClient.findById("place-1"))
+                        .willReturn(Optional.of(googlePlace("place-1")));
+                long placeId = placeIdFrom(register(roomId, "place-1", cookie).body());
+                joinOther(roomId);
+                jdbcTemplate.update(
+                        "UPDATE place_candidate SET voting_deadline_at = ? WHERE id = ?",
+                        LocalDateTime.now(clock).minusMinutes(5),
+                        placeId);
+                placeDeadlineService.processRoomDeadlines(roomId);
+
+                HttpResponse<String> detail = get(roomId, "/" + placeId, cookie);
+                assertThat(detail.body())
+                        .contains("\"abstainCount\":1")
+                        .contains("\"canConfirm\":false");
+
+                HttpResponse<String> response = confirm(roomId, placeId, cookie);
+
+                assertThat(response.statusCode()).isEqualTo(409);
+                assertThat(response.body())
+                        .contains("\"code\":\"INSUFFICIENT_RESPONDERS\"")
+                        .contains("최소 2명 이상 응답해야 확정할 수 있어요")
+                        .contains("\"wantCount\":1")
+                        .contains("\"respondedCount\":1")
+                        .contains("\"minResponders\":2");
+            }
+
+            @Test
+            @DisplayName("기한 처리 후 응답이 동점이면 409 MAJORITY_NOT_REACHED와 응답 수가 반환된다")
+            void rejectsMajorityNotReachedAfterDeadline() throws java.lang.Exception {
+                String cookie = login();
+                long roomId = createRoom(cookie);
+                given(placeSearchClient.findById("place-1"))
+                        .willReturn(Optional.of(googlePlace("place-1")));
+                long placeId = placeIdFrom(register(roomId, "place-1", cookie).body());
+                String otherCookie = login();
+                joinOtherWithCookie(roomId, otherCookie);
+                assertThat(
+                                send("PUT", roomId, placeId, "{\"reaction\":\"NOPE\"}", otherCookie)
+                                        .statusCode())
+                        .isEqualTo(200);
+                joinOther(roomId);
+                jdbcTemplate.update(
+                        "UPDATE place_candidate SET voting_deadline_at = ? WHERE id = ?",
+                        LocalDateTime.now(clock).minusMinutes(5),
+                        placeId);
+                placeDeadlineService.processRoomDeadlines(roomId);
+
+                HttpResponse<String> response = confirm(roomId, placeId, cookie);
+
+                assertThat(response.statusCode()).isEqualTo(409);
+                assertThat(response.body())
+                        .contains("\"code\":\"MAJORITY_NOT_REACHED\"")
+                        .contains("응답자 과반수가 가고 싶어해야 확정할 수 있어요")
+                        .contains("\"wantCount\":1")
+                        .contains("\"respondedCount\":2")
+                        .contains("\"minResponders\":2");
             }
         }
     }
@@ -500,6 +624,14 @@ class PlaceCandidateApiIntegrationTest {
                 userRepository.saveAndFlush(
                         User.create(UUID.randomUUID() + "@example.com", "지영", "hashed-password"));
         roomMemberRepository.saveAndFlush(RoomMember.create(room(roomId), user, clock));
+    }
+
+    // 초대 코드로 다른 로그인 유저를 방에 합류시킨다
+    private void joinOtherWithCookie(long roomId, String cookie) throws java.lang.Exception {
+        String inviteCode = room(roomId).getInviteCode();
+        HttpResponse<String> joined =
+                post("/api/rooms/invites/" + inviteCode + "/join", "", cookie);
+        assertThat(joined.statusCode()).isEqualTo(200);
     }
 
     // 반응 API 호출. body가 null이면 본문 없이 보낸다

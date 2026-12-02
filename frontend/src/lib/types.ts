@@ -224,7 +224,7 @@ export interface CommentListResponse {
 
 // ---------- 장소 ----------
 export type PlaceStage = "COMPLEMENT" | "PARTIAL" | "FULL" | "CONFIRMED";
-export type PlaceReactionType = "WANT" | "NOPE";
+export type PlaceReactionType = "WANT" | "NOPE" | "ABSTAIN";
 export type PlaceCategory = ActivityCode;
 
 export interface PlaceSearchItem {
@@ -256,8 +256,12 @@ export interface PlaceCandidateItem {
   agreedBy: MemberRef[];
   nopeCount: number;
   nopedBy: MemberRef[];
+  abstainCount: number;
   suggestedBy: MemberRef;
   confirmedAt: string | null;
+  votingDeadlineAt: string | null;
+  deadlineProcessedAt: string | null;
+  canConfirm: boolean;
 }
 
 export interface PlaceBoardResponse {
@@ -275,10 +279,14 @@ export interface PlaceDetailResponse {
   googleMapsUrl: string | null;
   stage: PlaceStage;
   agreeCount: number;
+  abstainCount: number;
   activeMemberCount: number;
   suggestedBy: MemberRef;
   registeredAt: string;
   confirmedAt: string | null;
+  votingDeadlineAt: string | null;
+  deadlineProcessedAt: string | null;
+  canConfirm: boolean;
   reactions: {
     memberId: number;
     name: string;

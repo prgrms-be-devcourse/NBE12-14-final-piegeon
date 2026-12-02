@@ -70,4 +70,9 @@ public class RoomMemberService {
             Long roomId) {
         return roomMemberRepository.findAllActiveMemberSummariesByRoomId(roomId);
     }
+
+    /** 방에 남아 있는 활동 멤버 목록 (나간 멤버 제외). */
+    public List<RoomMember> getActiveMembers(Long roomId) {
+        return roomMemberRepository.findAllByRoom_IdAndLeftAtIsNull(roomId);
+    }
 }

@@ -42,7 +42,8 @@ app:
   # API 호출 횟수 제한. API별 한도는 controller 메서드의 @RateLimit에 있다.
   rate-limit:
     enabled: true
-  # 13-2 안건 마감 스케줄러. 매분 0초에 돈다.
+  # 13-2 안건 마감 스케줄러와 장소 투표 기한 스케줄러. 매분 0초에 돈다.
   scheduler:
     agenda-deadline-cron: "0 * * * * *"
+    place-deadline-cron: "0 * * * * *"
     room-cleanup-cron: "0 0 3 * * *"

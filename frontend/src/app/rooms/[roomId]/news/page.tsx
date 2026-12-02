@@ -210,6 +210,15 @@ function describe(it: ChangeLogItemResponse): Line {
           </>,
           name,
         );
+      if (what === "투표 기한이 지나 미응답 처리됐어요")
+        return line(
+          "other",
+          <>
+            <b>{name}</b>
+            {particle(name, "은", "는")} 투표 기한이 지나 미응답 처리됐어요
+          </>,
+          name,
+        );
       // 가고 싶다는 사람 수가 바뀌어 칸이 옮겨졌다: "몇 명이 좋아해요 → 다 같이 가고 싶어요"
       const stage = what.split(" → ")[1];
       if (stage)

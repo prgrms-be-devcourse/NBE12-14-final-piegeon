@@ -11,6 +11,7 @@ import { ApiError, api, errorMessage } from "@/lib/api";
 import { addDays, todayKst, tripDays, tripLength } from "@/lib/format";
 import { useLoginRedirect, useMe } from "@/lib/hooks";
 import { useConfirm } from "@/components/ConfirmDialog";
+import { PlaceDeadlineNotice } from "@/components/PlaceDeadlineNotice";
 import type { RoomType } from "@/lib/types";
 
 // 방 종류. 만든 뒤에는 바꿀 수 없어서, 방 만들기 첫 화면에서 차이를 충분히 보여 주고 고르게 한다
@@ -30,8 +31,8 @@ const ROOM_TYPES: {
     value: "COORDINATED",
     label: "조율 방",
     tagline: "다 같이 맞춰 가는 여행",
-    desc: "설문으로 서로 바라는 걸 먼저 모으고, 갈리는 건 투표로 정해요. 장소와 일정은 모두 동의해야 확정돼요.",
-    features: ["설문과 같이 정하기(투표)", "가고 싶은 곳은 모두 원하면 확정", "일정은 최종 확정 투표로 마무리", "초대 링크로 친구 합류"],
+    desc: "설문으로 서로 바라는 걸 먼저 모으고, 갈리는 건 투표로 정해요. 가고 싶은 곳은 응답 기한 안에 모두 원하면, 기한이 지나면 2명 이상 응답하고 응답자 과반수가 원하면 확정돼요.",
+    features: ["설문과 같이 정하기(투표)", "가고 싶은 곳은 모두 원하면 확정, 기한 뒤엔 2명 이상 응답 + 과반수로", "일정은 최종 확정 투표로 마무리", "초대 링크로 친구 합류"],
     menus: ["여행 홈", "설문", "같이 정하기", "가고 싶은 곳", "일정", "새 소식"],
     goodFor: "예산이나 숙소 취향이 갈릴 것 같을 때",
   },
@@ -246,6 +247,7 @@ export default function NewRoomPage() {
         ...(coordinated
           ? [
               "설문 마감 안내: 기본 설문 기간은 3일이지만, 출발 당일(D-day) 00:00(자정)에도 설문이 진행 중이면 방이 자동으로 마감돼요. 출발일까지 3일이 안 남았다면 실제 설문 기간은 3일보다 짧을 수 있어요.",
+              "미응답 처리 안내: 가고 싶은 곳 후보마다 응답 기한(출발까지 남은 시간의 1/3, 최소 6시간·최대 7일, 출발일 0시까지)이 있어요. 기한까지 응답하지 않은 멤버는 미응답 처리되고, 그 뒤엔 최소 2명이 응답하고 미응답을 뺀 응답자 과반수가 가고 싶어하면 확정돼요.",
             ]
           : []),
         "수정 불가 안내: 방을 만든 뒤에는 방 이름, 여행지, 날짜, 방 종류를 변경할 수 없어요.",
@@ -331,6 +333,8 @@ export default function NewRoomPage() {
         <p className="small muted">
           {days > 0 ? `${tripLength(startDate, endDate)} 여행이에요. ` : ""}출발까지 24시간 넘게 남았고, 1년 안에 떠나는 여행만 만들 수 있어요
         </p>
+        {/* 조율 방만 장소 후보에 응답 기한이 있다. 고른 출발일로 바로 다시 계산한다 */}
+        {coordinated && startDate && <PlaceDeadlineNotice startDate={startDate} variant="create" />}
         <div className="stack" style={{ gap: 8 }}>
           {coordinated && (
             <div className="notice">

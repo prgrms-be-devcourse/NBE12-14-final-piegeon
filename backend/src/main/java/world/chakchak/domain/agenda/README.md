@@ -56,4 +56,4 @@
 
 ## 다른 패키지와의 관계
 
-agenda는 room의 잠금과 상태 전이를 쓰고, survey의 응답으로 선지를 만들며, 코멘트는 comment에 맡긴다. survey와 room(나가기)이 설문 마감이나 퇴장 뒤에 agenda를 부른다. 활동 기록과 실시간 소식은 `AgendaChangePublisher`를 거쳐 changelog로 보낸다.
+agenda는 room의 잠금과 상태 전이를 쓰고, survey의 응답으로 선지를 만들며, 코멘트는 comment에 맡긴다. 최종 확정 투표(`REVIEWING`)에서 반대·미결로 `PLANNING`에 돌아올 때는 같은 방 잠금 트랜잭션에서 `PlaceDeadlineService.extendDeadlinesForReviewing`을 불러 미확정·미처리 장소 후보의 투표 기한을 `REVIEWING`에 머문 기간만큼 연장한다. survey와 room(나가기)이 설문 마감이나 퇴장 뒤에 agenda를 부른다. 활동 기록과 실시간 소식은 `AgendaChangePublisher`를 거쳐 changelog로 보낸다.

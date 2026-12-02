@@ -61,6 +61,7 @@ import world.chakchak.domain.comment.dto.CommentRequest;
 import world.chakchak.domain.comment.dto.CommentResponse;
 import world.chakchak.domain.comment.entity.Comment;
 import world.chakchak.domain.comment.service.CommentService;
+import world.chakchak.domain.place.service.PlaceDeadlineService;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomMember;
 import world.chakchak.domain.room.entity.RoomStatus;
@@ -93,6 +94,7 @@ class AgendaServiceTest {
     @Mock private AgendaOptionRepository agendaOptionRepository;
     @Mock private VoteRepository voteRepository;
     @Mock private SurveyResponseService surveyResponseService;
+    @Mock private PlaceDeadlineService placeDeadlineService;
     @Mock private AgendaChangePublisher agendaChangePublisher;
 
     @InjectMocks private AgendaService agendaService;
@@ -716,10 +718,12 @@ class AgendaServiceTest {
             }
 
             @Test
-            @DisplayName("최종 확정에 반대 표가 들어오면 미투표자가 있어도 반대로 결정되고 방이 PLANNING으로 돌아간다")
+            @DisplayName("최종 확정에 반대 표가 들어오면 미투표자가 있어도 반대로 결정되고 방이 PLANNING으로 돌아가며 장소 투표 기한을 연장한다")
             void returnsToPlanningOnReject() {
                 reviewing();
                 AgendaItem finalPlan = openAgenda(AgendaSubject.FINAL_PLAN, 3);
+                LocalDateTime reviewingStartedAt = NOW.minusDays(2);
+                ReflectionTestUtils.setField(finalPlan, "createdAt", reviewingStartedAt);
                 AgendaOption reject = finalOption(finalPlan, FinalPlanChoice.REJECT);
                 givenVotes(finalPlan, vote(finalPlan, reject, me));
 
@@ -730,6 +734,8 @@ class AgendaServiceTest {
                 assertThat(finalPlan.getResolvedOptionId()).isEqualTo(reject.getId());
                 assertThat(room.getStatus()).isEqualTo(RoomStatus.PLANNING);
                 assertThat(room.getFinalizedAt()).isNull();
+                verify(placeDeadlineService)
+                        .extendDeadlinesForReviewing(room, reviewingStartedAt, NOW);
             }
 
             @Test
@@ -821,15 +827,19 @@ class AgendaServiceTest {
             }
 
             @Test
-            @DisplayName("최종 확정 안건이 미결 마감되면 방이 PLANNING으로 돌아간다")
+            @DisplayName("최종 확정 안건이 미결 마감되면 방이 PLANNING으로 돌아가고 장소 투표 기한을 연장한다")
             void returnsToPlanningWhenFinalPlanExpired() {
                 reviewing();
                 AgendaItem finalPlan = openAgenda(AgendaSubject.FINAL_PLAN, 2);
+                LocalDateTime reviewingStartedAt = NOW.minusDays(7);
+                ReflectionTestUtils.setField(finalPlan, "createdAt", reviewingStartedAt);
                 finalPlan.expire();
 
-                agendaService.applyExpired(room, finalPlan);
+                agendaService.applyExpired(room, finalPlan, NOW);
 
                 assertThat(room.getStatus()).isEqualTo(RoomStatus.PLANNING);
+                verify(placeDeadlineService)
+                        .extendDeadlinesForReviewing(room, reviewingStartedAt, NOW);
             }
 
             @Test
@@ -838,9 +848,10 @@ class AgendaServiceTest {
                 AgendaItem budget = openAgenda(AgendaSubject.BUDGET, 2);
                 budget.expire();
 
-                agendaService.applyExpired(room, budget);
+                agendaService.applyExpired(room, budget, NOW);
 
                 assertThat(room.getStatus()).isEqualTo(RoomStatus.SURVEYING);
+                verifyNoInteractions(placeDeadlineService);
             }
 
             @Test
@@ -856,16 +867,21 @@ class AgendaServiceTest {
             }
 
             @Test
-            @DisplayName("기한이 지난 최종 확정 안건은 미결로 끝나고 방이 PLANNING으로 돌아간다")
+            @DisplayName("기한이 지난 최종 확정 안건은 미결로 끝나고 방이 PLANNING으로 돌아가며 장소 투표 기한을 연장한다")
             void expiresOverdueFinalPlan() {
                 reviewing();
                 AgendaItem finalPlan = openAgenda(AgendaSubject.FINAL_PLAN, 2);
-                givenOverdueCheck(finalPlan.getDeadlineAt().plusMinutes(1), finalPlan);
+                LocalDateTime reviewingStartedAt = NOW.minusDays(7);
+                ReflectionTestUtils.setField(finalPlan, "createdAt", reviewingStartedAt);
+                LocalDateTime expiredAt = finalPlan.getDeadlineAt().plusMinutes(1);
+                givenOverdueCheck(expiredAt, finalPlan);
 
                 agendaService.expireOverdueAgendas(ROOM_ID);
 
                 assertThat(finalPlan.getStatus()).isEqualTo(AgendaStatus.EXPIRED);
                 assertThat(room.getStatus()).isEqualTo(RoomStatus.PLANNING);
+                verify(placeDeadlineService)
+                        .extendDeadlinesForReviewing(room, reviewingStartedAt, expiredAt);
             }
 
             @Test
@@ -1192,7 +1208,7 @@ class AgendaServiceTest {
                 reviewing();
                 AgendaItem finalPlan = openAgenda(AgendaSubject.FINAL_PLAN, 2);
 
-                assertThatThrownBy(() -> agendaService.applyExpired(room, finalPlan))
+                assertThatThrownBy(() -> agendaService.applyExpired(room, finalPlan, NOW))
                         .isInstanceOf(IllegalStateException.class);
                 assertThat(room.getStatus()).isEqualTo(RoomStatus.REVIEWING);
             }

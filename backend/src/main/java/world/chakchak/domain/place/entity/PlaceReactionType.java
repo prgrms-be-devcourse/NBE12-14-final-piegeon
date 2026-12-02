@@ -12,8 +12,14 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public enum PlaceReactionType {
     WANT("가고 싶어요"),
-    NOPE("별로예요");
+    NOPE("별로예요"),
+    ABSTAIN("미응답");
 
     /** 화면에 보여줄 이름 */
     private final String label;
+
+    /** 사용자가 직접 선택할 수 있는 반응인지 (ABSTAIN은 스케줄러만 부여한다) */
+    public boolean isUserSelectable() {
+        return this == WANT || this == NOPE;
+    }
 }

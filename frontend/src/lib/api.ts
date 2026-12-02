@@ -154,7 +154,7 @@ export const api = {
     get<PlaceBoardResponse>(`${room(roomId)}/place-candidates`),
   place: (roomId: number | string, placeId: number) =>
     get<PlaceDetailResponse>(`${room(roomId)}/place-candidates/${placeId}`),
-  react: (roomId: number | string, placeId: number, reaction: PlaceReactionType) =>
+  react: (roomId: number | string, placeId: number, reaction: Exclude<PlaceReactionType, "ABSTAIN">) =>
     put<PlaceDetailResponse>(`${room(roomId)}/place-candidates/${placeId}/reaction`, { reaction }),
   cancelReaction: (roomId: number | string, placeId: number) =>
     del<PlaceDetailResponse>(`${room(roomId)}/place-candidates/${placeId}/reaction`),
