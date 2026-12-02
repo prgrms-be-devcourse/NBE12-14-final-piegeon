@@ -219,7 +219,7 @@ export default function Landing() {
             넷이 모은 오사카
           </h2>
           <p className="land-lead" style={{ marginTop: 16, maxWidth: "none" }}>
-            누가 올렸고 몇 명이 원하는지, 사진과 함께 한눈에 봐요
+            누가 올렸고 몇 명이 원하는지 한눈에 봐요
           </p>
           <div className="land-places">
             {PLACES.map((p) => (

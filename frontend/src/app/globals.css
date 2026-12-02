@@ -542,7 +542,8 @@ textarea.memo-input { min-height: 4.5em; max-height: 16em; }
 .dl-points { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
 .dl-points li { position: relative; padding-left: 14px; }
 .dl-points li::before { content: ""; position: absolute; left: 2px; top: 0.62em; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
-.dl-points b { color: var(--ink); font-weight: 600; }
+/* 목록 문장 안의 버튼 이름 등은 굵게 하지 않는다. 굵은 글씨는 제목·칸 이름만 */
+.dl-points b { color: var(--ink); font-weight: inherit; }
 .dl-phases {
   list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
   border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); overflow: hidden;
@@ -1076,6 +1077,10 @@ dialog.confirm[open] { animation: cf-pop 0.18s ease-out; }
   display: flex; flex-direction: column; gap: 4px;
   word-break: keep-all; text-wrap: pretty;
 }
+/* 안내가 여러 개라 머리말을 붙인 경우(방 만들기). 전부 분홍 굵은 글씨면 읽히지 않아서, 머리말만 칸 이름처럼 두고 본문은 보통 글씨로 쓴다 */
+.cf-notes:has(.cf-note-head) { gap: 12px; }
+.cf-note-head { display: block; color: var(--ink); font-size: 14px; font-weight: 600; }
+.cf-note-body { display: block; color: var(--ink); font-size: 14px; font-weight: 400; line-height: 1.55; }
 .cf-acts { display: flex; gap: 8px; margin-top: 14px; }
 .cf-acts .btn { flex: 1; }
 @media (prefers-reduced-motion: reduce) { dialog.confirm[open] { animation: none; } }
