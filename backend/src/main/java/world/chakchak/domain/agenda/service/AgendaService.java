@@ -287,15 +287,17 @@ public class AgendaService {
     }
 
     /**
-     * 출발일 00:00(D-DAY)이 된 방의 남은 안건을 활동 멤버가 낸 표로 결정한다.
+     * 출발일 00:00(D-DAY)이 된 조율 방의 남은 안건을 활동 멤버가 낸 표로 결정하고, 그래도 확정되지 않은 방을 만료한다.
      *
-     * <p>집계가 끝나면 방이 PLANNING·FINALIZED·EXPIRED로 바뀌어 같은 방을 다시 처리하지 않는다.
+     * <p>D-DAY부터는 최종 확정 투표를 열 수 없어, 집계 뒤에도 PLANNING인 방(최종 투표를 안 열었거나, 반대·미결로 돌아왔거나, 이번 집계로 설문 조율이
+     * 끝난 방)은 EXPIRED로 닫는다. 집계가 끝나면 방이 FINALIZED·EXPIRED로 바뀌어 같은 방을 다시 처리하지 않는다.
      */
     @Transactional
     public void runFinalTally(Long roomId) {
         Room room = roomService.getForUpdate(roomId);
         LocalDateTime now = LocalDateTime.now(clock);
-        if (AgendaItem.canOpenAt(room, now)) {
+        // 자유 방은 확정 단계가 없어 출발일이 지나도 PLANNING 그대로 쓴다
+        if (!room.isCoordinated() || AgendaItem.canOpenAt(room, now)) {
             return;
         }
         if (room.getStatus() == RoomStatus.SURVEYING) {
@@ -303,9 +305,12 @@ public class AgendaService {
         } else if (room.getStatus() == RoomStatus.REVIEWING) {
             tallyFinalPlan(room, now);
         }
+        if (room.getStatus() == RoomStatus.PLANNING) {
+            expireRoom(room);
+        }
     }
 
-    // 세 항목이 모두 결정되면 PLANNING, 설문이 마감되지 않았거나 표가 0개이거나 1위가 동점인 항목이 있으면 방이 EXPIRED다
+    // 세 항목이 모두 결정되면 PLANNING(곧이어 만료), 설문 미마감·표 0개·1위 동점인 항목이 있으면 방이 EXPIRED다
     private void tallySurveyAgendas(Room room, LocalDateTime now) {
         boolean allResolved = room.getSurveyClosedAt() != null;
         for (AgendaSubject subject : SURVEY_SUBJECTS) {
@@ -323,11 +328,15 @@ public class AgendaService {
             room.startPlanning();
             agendaChangePublisher.coordinationCompleted(room, null);
         } else {
-            // 닫힌 방에 투표 중인 자유 안건을 남기지 않는다. 시스템이 끝낸 것이라 행위자는 없다
-            expireVotingCustomAgendas(null, room.getId());
-            room.expire();
-            agendaChangePublisher.roomExpired(room);
+            expireRoom(room);
         }
+    }
+
+    private void expireRoom(Room room) {
+        // 닫힌 방에 투표 중인 자유 안건을 남기지 않는다. 시스템이 끝낸 것이라 행위자는 없다
+        expireVotingCustomAgendas(null, room.getId());
+        room.expire();
+        agendaChangePublisher.roomExpired(room);
     }
 
     private boolean tallySurveyAgenda(AgendaItem agenda, LocalDateTime now) {

@@ -24,6 +24,7 @@ import world.chakchak.domain.room.dto.RoomListResponse;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomMember;
 import world.chakchak.domain.room.entity.RoomStatus;
+import world.chakchak.domain.room.entity.RoomType;
 import world.chakchak.domain.room.errorcode.RoomErrorCode;
 import world.chakchak.domain.room.repository.RoomMemberRepository;
 import world.chakchak.domain.room.repository.RoomRepository;
@@ -174,11 +175,16 @@ public class RoomService {
                 RoomStatus.SURVEYING, now, now.toLocalDate());
     }
 
-    /** D-DAY 최종 집계 대상 방을 찾는다. 조율 중(SURVEYING)이거나 최종 투표 중(REVIEWING)인 방이다. */
+    /**
+     * D-DAY 최종 집계 대상 방을 찾는다. 아직 확정되지 않은(SURVEYING·PLANNING·REVIEWING) 조율 방이다. 자유 방은 늘 PLANNING이고 확정
+     * 단계가 없어 뺀다.
+     */
     @Transactional(readOnly = true)
     public List<Long> findRoomIdsAtFinalTally(LocalDateTime now) {
         return roomRepository.findRoomIdsAtFinalTally(
-                List.of(RoomStatus.SURVEYING, RoomStatus.REVIEWING), now.toLocalDate());
+                RoomType.COORDINATED,
+                List.of(RoomStatus.SURVEYING, RoomStatus.PLANNING, RoomStatus.REVIEWING),
+                now.toLocalDate());
     }
 
     @Transactional(readOnly = true)
