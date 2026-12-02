@@ -20,11 +20,16 @@ import world.chakchak.global.entity.BaseEntity;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Room extends BaseEntity {
 
+    public static final int DEFAULT_MAX_CAPACITY = 10;
+
     @Column(nullable = false, length = 50)
     private String name;
 
     @Column(nullable = false, length = 50)
     private String destination;
+
+    @Column(name = "max_capacity", nullable = false)
+    private int maxCapacity = DEFAULT_MAX_CAPACITY;
 
     @Column(name = "start_date", nullable = false)
     private LocalDate startDate;
