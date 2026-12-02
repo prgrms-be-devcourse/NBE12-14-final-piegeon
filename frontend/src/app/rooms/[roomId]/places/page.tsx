@@ -82,7 +82,13 @@ function CoordinatedPlaces() {
                     <p>{col.desc}</p>
                   </div>
                   {items.map((c) => (
-                    <PlaceCard key={c.placeId} item={c} active={selected === c.placeId} onOpen={() => setSelected(c.placeId)} />
+                    <PlaceCard
+                      key={c.placeId}
+                      item={c}
+                      active={selected === c.placeId}
+                      showDeadline={editable}
+                      onOpen={() => setSelected(c.placeId)}
+                    />
                   ))}
                 </section>
               );
@@ -124,7 +130,18 @@ const REACTION_GROUPS: { key: PlaceReactionType | "NONE"; label: string }[] = [
  * 멤버들의 표시를 한눈에 보여 준다. 맨 위에 종류별 사람 수, 그 아래에 종류마다 누가 눌렀는지 이름을 모은다.
  * 예전에는 "(0 / 2명 가고 싶어요)" 한 줄과 사람별 줄만 있어서 별로예요 수와 아직 안 누른 사람이 잘 보이지 않았다
  */
-function ReactionSummary({ detail, myMemberId, startDate }: { detail: PlaceDetailResponse; myMemberId?: number; startDate: string }) {
+function ReactionSummary({
+  detail,
+  myMemberId,
+  startDate,
+  planning,
+}: {
+  detail: PlaceDetailResponse;
+  myMemberId?: number;
+  startDate: string;
+  /** 방이 PLANNING인지. 아니면 기한·확정 안내를 띄우지 않는다(카드 꼬리표와 같은 규칙) */
+  planning: boolean;
+}) {
   const groups = REACTION_GROUPS.map((g) => ({
     ...g,
     members: detail.reactions.filter((r) => (r.reaction?.value ?? "NONE") === g.key),
@@ -139,7 +156,8 @@ function ReactionSummary({ detail, myMemberId, startDate }: { detail: PlaceDetai
 
   let hint: string | null = null;
   let deadlineNote: string | null = null;
-  if (!confirmed) {
+  // 최종 투표 중에는 기한이 멈췄다가 돌아올 때 늘어나고, 확정·종료된 방에서는 표시·확정을 못 하므로 안내하지 않는다
+  if (planning && !confirmed) {
     if (processed) {
       // 서버 canConfirm을 따르고, 몇 명 더 필요한지와 이유(응답자 수 부족 / 과반수 미달)만 같은 식으로 계산한다
       const rule = postDeadlineConfirmation(wantCount, nopeCount, detail.activeMemberCount);
@@ -362,7 +380,11 @@ function kstEpochDiff(value: string): number {
   return Date.parse(`${value.slice(0, 19)}Z`) - Date.parse(`${nowKst()}Z`);
 }
 
-function PlaceCard({ item, active, onOpen }: { item: PlaceCandidateItem; active: boolean; onOpen: () => void }) {
+/**
+ * showDeadline: 기한 꼬리표는 방이 PLANNING일 때만 보인다. 최종 투표(REVIEWING) 중에는 기한이 멈췄다가 돌아올 때 늘어나고,
+ * 확정·종료된 방에서는 더 이상 표시·확정을 할 수 없어서 남은 시간이나 "과반수 확정 가능"이 틀린 안내가 된다
+ */
+function PlaceCard({ item, active, showDeadline, onOpen }: { item: PlaceCandidateItem; active: boolean; showDeadline: boolean; onOpen: () => void }) {
   return (
     <button type="button" className="pcard" aria-current={active} onClick={onOpen} aria-label={`${item.name} 자세히 보기`}>
       {item.stage === "CONFIRMED" && <span className="stamp" aria-hidden="true">확정</span>}
@@ -370,7 +392,7 @@ function PlaceCard({ item, active, onOpen }: { item: PlaceCandidateItem; active:
         <span className="nm">{item.name}</span>
         <span className="meta">{item.address}</span>
       </span>
-      {item.stage !== "CONFIRMED" && (item.deadlineProcessedAt || item.votingDeadlineAt) && (
+      {showDeadline && item.stage !== "CONFIRMED" && (item.deadlineProcessedAt || item.votingDeadlineAt) && (
         <span className="row" style={{ gap: 6 }}>
           {item.deadlineProcessedAt ? (
             <span className={item.canConfirm ? "tag ok" : "tag n"}>
@@ -605,10 +627,11 @@ function PlacePanel({
       <div className="p-top">
         <div className="row" style={{ gap: 6 }}>
           <span className={confirmed ? "tag ok" : "tag"}>{stageTitle}</span>
-          {!confirmed && deadlineProcessedAt && (
+          {/* 카드와 같은 규칙: 기한 꼬리표는 PLANNING에서 아직 확정 안 된 후보에만 (editable) */}
+          {editable && deadlineProcessedAt && (
             <span className={canConfirm ? "tag ok" : "tag n"}>{canConfirm ? "과반수 확정 가능" : "미응답 마감"}</span>
           )}
-          {!confirmed && !deadlineProcessedAt && votingDeadlineAt && <DeadlineTag deadline={votingDeadlineAt} />}
+          {editable && !deadlineProcessedAt && votingDeadlineAt && <DeadlineTag deadline={votingDeadlineAt} />}
         </div>
         <button type="button" className="btn btn-ghost" onClick={onClose} aria-label="닫기">
           닫기
@@ -650,7 +673,7 @@ function PlacePanel({
           </section>
         )}
 
-        {d && <ReactionSummary detail={d} myMemberId={myMember?.memberId} startDate={room.startDate} />}
+        {d && <ReactionSummary detail={d} myMemberId={myMember?.memberId} startDate={room.startDate} planning={room.status === "PLANNING"} />}
 
         {room.status === "PLANNING" && !confirmed && canConfirm && (
           <div className="notice ok stack" style={{ gap: 8 }}>
