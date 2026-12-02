@@ -11,7 +11,9 @@ import java.net.http.HttpResponse;
 import java.time.LocalDate;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
 import world.chakchak.IntegrationTest;
 
 @IntegrationTest
@@ -23,6 +25,7 @@ class SurveyMeApiIntegrationTest {
                     + "\"actPrefs\":[\"FOOD\",\"NATURE\"],\"avoidNote\":\"장거리 걷기\"}";
 
     @LocalServerPort private int port;
+    @Autowired private JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final HttpClient client = HttpClient.newHttpClient();
 
@@ -67,7 +70,98 @@ class SurveyMeApiIntegrationTest {
         assertError(get(path(fixture.roomId()) + "/me", fixture.cookie()), 404, "SURVEY_NOT_FOUND");
     }
 
+    @Test
+    void memberSurveyIsBlockedBeforeCloseAndAvailableAfterClose() throws Exception {
+        Fixture fixture = fixture();
+        String targetCookie = joinMember(fixture, "target");
+        joinMember(fixture, "pending");
+        post(path(fixture.roomId()), SURVEY_BODY, targetCookie);
+        long targetMemberId = submittedMemberId(fixture.roomId());
+
+        HttpResponse<String> beforeClose =
+                get(path(fixture.roomId()) + "/members/" + targetMemberId, fixture.cookie());
+        assertError(beforeClose, 409, "SURVEY_NOT_CLOSED");
+
+        closeSurvey(fixture.roomId());
+        HttpResponse<String> afterClose =
+                get(path(fixture.roomId()) + "/members/" + targetMemberId, fixture.cookie());
+        assertThat(afterClose.statusCode()).isEqualTo(200);
+        assertThat(objectMapper.readTree(afterClose.body()).path("data").path("budget").asLong())
+                .isEqualTo(10000);
+    }
+
+    @Test
+    void rejectsMemberSurveyForMemberFromAnotherRoom() throws Exception {
+        Fixture room = fixture();
+        joinMember(room, "cross");
+        post(path(room.roomId()), SURVEY_BODY, room.cookie());
+        closeSurvey(room.roomId());
+
+        Fixture otherRoom = fixture();
+        post(path(otherRoom.roomId()), SURVEY_BODY, otherRoom.cookie());
+        long foreignMemberId = submittedMemberId(otherRoom.roomId());
+
+        assertError(
+                get(path(room.roomId()) + "/members/" + foreignMemberId, room.cookie()),
+                403,
+                "FORBIDDEN");
+    }
+
+    @Test
+    void rejectsSurveyForUnsubmittedMemberAfterClose() throws Exception {
+        Fixture fixture = fixture();
+        joinMember(fixture, "unsubmitted");
+        post(path(fixture.roomId()), SURVEY_BODY, fixture.cookie());
+        long pendingMemberId =
+                jdbcTemplate.queryForObject(
+                        "select member.id from plan_room_member member where member.plan_room_id = ? "
+                                + "and member.left_at is null and not exists "
+                                + "(select 1 from survey_response response where response.plan_room_member_id = member.id)",
+                        Long.class,
+                        fixture.roomId());
+        closeSurvey(fixture.roomId());
+
+        assertError(
+                get(path(fixture.roomId()) + "/members/" + pendingMemberId, fixture.cookie()),
+                404,
+                "SURVEY_NOT_FOUND");
+    }
+
+    @Test
+    void rejectsMemberSurveyInFreeRoom() throws Exception {
+        Fixture fixture = fixture("FREE");
+        long memberId =
+                jdbcTemplate.queryForObject(
+                        "select id from plan_room_member where plan_room_id = ? and left_at is null",
+                        Long.class,
+                        fixture.roomId());
+
+        assertError(
+                get(path(fixture.roomId()) + "/members/" + memberId, fixture.cookie()),
+                409,
+                "ROOM_TYPE_NOT_SUPPORTED");
+    }
+
+    @Test
+    void rejectsRequestFromNonMemberAfterClose() throws Exception {
+        Fixture fixture = fixture();
+        post(path(fixture.roomId()), SURVEY_BODY, fixture.cookie());
+        closeSurvey(fixture.roomId());
+        long memberId = submittedMemberId(fixture.roomId());
+
+        assertError(
+                get(
+                        path(fixture.roomId()) + "/members/" + memberId,
+                        authenticatedCookie("outsider")),
+                403,
+                "FORBIDDEN");
+    }
+
     private Fixture fixture() throws Exception {
+        return fixture(null);
+    }
+
+    private Fixture fixture(String type) throws Exception {
         String cookie = authenticatedCookie("owner");
         LocalDate start = LocalDate.now().plusDays(14);
         String body =
@@ -75,12 +169,36 @@ class SurveyMeApiIntegrationTest {
                         + start
                         + "\",\"endDate\":\""
                         + start.plusDays(2)
-                        + "\"}";
+                        + "\""
+                        + (type == null ? "" : ",\"type\":\"" + type + "\"")
+                        + "}";
         HttpResponse<String> created = post("/api/rooms", body, cookie);
         assertThat(created.statusCode()).isEqualTo(201);
         JsonNode data = objectMapper.readTree(created.body()).path("data");
         long roomId = data.has("roomId") ? data.path("roomId").asLong() : data.path("id").asLong();
-        return new Fixture(roomId, cookie);
+        return new Fixture(roomId, cookie, data.path("inviteCode").asText());
+    }
+
+    private String joinMember(Fixture fixture, String suffix) throws Exception {
+        String cookie = authenticatedCookie(suffix);
+        HttpResponse<String> response =
+                post("/api/rooms/invites/" + fixture.inviteCode() + "/join", "", cookie);
+        assertThat(response.statusCode()).isEqualTo(200);
+        return cookie;
+    }
+
+    private long submittedMemberId(long roomId) {
+        return jdbcTemplate.queryForObject(
+                "select member.id from plan_room_member member "
+                        + "join survey_response response on response.plan_room_member_id = member.id "
+                        + "where member.plan_room_id = ? and member.left_at is null",
+                Long.class,
+                roomId);
+    }
+
+    private void closeSurvey(long roomId) {
+        jdbcTemplate.update(
+                "update plan_room set survey_closed_at = current_timestamp where id = ?", roomId);
     }
 
     private String authenticatedCookie(String suffix) throws Exception {
@@ -120,5 +238,5 @@ class SurveyMeApiIntegrationTest {
         return "/api/rooms/" + roomId + "/survey";
     }
 
-    private record Fixture(long roomId, String cookie) {}
+    private record Fixture(long roomId, String cookie, String inviteCode) {}
 }
