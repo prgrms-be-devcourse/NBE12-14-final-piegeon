@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { ROOM_TYPE_LABEL, isCoordinated, useRoom } from "@/components/room";
 import { Loading, Notice } from "@/components/ui";
-import { api, errorMessage } from "@/lib/api";
+import { ApiError, api, errorMessage } from "@/lib/api";
 import { ago, withObject } from "@/lib/format";
 import { topics, useApi } from "@/lib/hooks";
 import type { MemoCategoryResponse, MemoResponse } from "@/lib/types";
@@ -23,8 +23,14 @@ type Editing =
   | { kind: "new-category" }
   | { kind: "rename"; categoryId: number }
   | { kind: "new-memo"; categoryId: number }
-  | { kind: "memo"; memoId: number }
+  | { kind: "memo"; memoId: number; categoryId: number }
   | null;
+
+/** 입력칸을 연 뒤 다른 멤버가 그 메모나 카테고리를 지운 상태. 칸을 말없이 닫지 않고 쓰던 글을 남겨 보여 준다 */
+type Lost = { kind: "memo-gone"; categoryId: number; memoId: number } | { kind: "category-gone"; categoryId: number } | null;
+
+// 이 실패는 보드를 다시 불러오면 화면이 이유를 보여 준다(새 내용 안내, 지워진 칸 안내). 같은 말을 빨간 글씨로 또 띄우지 않는다
+const SHOWN_BY_BOARD = new Set(["MEMO_VERSION_CONFLICT", "MEMO_NOT_FOUND", "MEMO_CATEGORY_NOT_FOUND"]);
 
 function sameEditing(a: Editing, b: Editing): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
@@ -63,15 +69,24 @@ function MemoBoard() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const { confirm, dialog } = useConfirm();
+  // 열린 입력칸에 쓰던 글과 그 카테고리 이름. 다른 멤버가 지워서 칸이 다른 자리로 옮겨 가도 글을 이어 보여 주려고 둔다
+  const opened = useRef<{ draft: string; categoryName: string }>({ draft: "", categoryName: "" });
 
   const categories = board.data?.categories ?? [];
   const editable = room.status === "PLANNING";
   const full = categories.length >= CATEGORY_LIMIT;
+  // 내가 지울 때는 입력칸을 먼저 닫으므로(deleteMemo, deleteCategory) 여기 걸리는 것은 다른 멤버가 지운 경우다
+  const lost = editing ? lostTarget(editing, categories) : null;
 
-  function setEditing(next: Editing) {
+  function setEditing(next: Editing, draft = "", categoryName = "") {
     setError(null);
+    opened.current = { draft, categoryName };
     setEditingState(next);
   }
+
+  const onDraft = (text: string) => {
+    opened.current.draft = text;
+  };
 
   /** 쓰기 요청. 성공하면 보드를 다시 불러와 입력칸을 닫고, 실패하면 입력한 글을 남겨 둔 채 이유를 보여 준다 */
   async function run(action: () => Promise<unknown>): Promise<boolean> {
@@ -83,8 +98,8 @@ function MemoBoard() {
       setEditingState(null);
       return true;
     } catch (e) {
-      setError(errorMessage(e));
-      // 다른 멤버가 먼저 지웠으면 지금 보드로 맞춘다
+      if (!(e instanceof ApiError && SHOWN_BY_BOARD.has(e.code))) setError(errorMessage(e));
+      // 다른 멤버가 먼저 고치거나 지웠으면 지금 보드로 맞춘다
       void board.reload();
       return false;
     } finally {
@@ -100,6 +115,8 @@ function MemoBoard() {
       confirmLabel: "지우기",
     });
     if (!ok) return;
+    // 이 카테고리 안에서 열어 둔 입력칸은 먼저 닫는다. 내가 지운 것을 남이 지운 것처럼 안내하지 않게 한다
+    if (editing && editing.kind !== "new-category" && editing.categoryId === c.categoryId) setEditingState(null);
     void run(() => api.deleteMemoCategory(roomId, c.categoryId));
   }
 
@@ -112,11 +129,18 @@ function MemoBoard() {
       confirmLabel: "지우기",
     });
     if (!ok) return;
+    if (editing?.kind === "memo" && editing.memoId === m.memoId) setEditingState(null);
     void run(() => api.deleteMemo(roomId, m.memoId));
   }
 
-  // 입력칸 밖에서 난 실패(지우기 등)는 보드 위에 보여 준다
-  const looseError = error && (editing === null || !isOpenOnBoard(editing, categories)) ? error : null;
+  // 입력칸 밖에서 난 실패(지우기 등)는 보드 위에 보여 준다. 입력칸은 지워져도 남겨 두므로 열려 있으면 그 안에 보인다
+  const looseError = editing === null ? error : null;
+  const overwrite = (who: string) =>
+    confirm({
+      title: "다른 친구가 고친 메모를 덮어쓸까요?",
+      body: `${who} 방금 이 메모를 고쳤어요. 저장하면 그 내용이 내 글로 바뀌어요.`,
+      confirmLabel: "덮어쓰기",
+    });
 
   return (
     <>
@@ -149,7 +173,7 @@ function MemoBoard() {
       {board.error && <Notice kind="err">{board.error.message}</Notice>}
       {looseError && <Notice kind="err">{looseError}</Notice>}
 
-      {board.data && categories.length === 0 && editing?.kind !== "new-category" && (
+      {board.data && categories.length === 0 && editing?.kind !== "new-category" && lost?.kind !== "category-gone" && (
         <div className="card empty">
           <b>아직 카테고리가 없어요</b>
           <span>준비물, 맛집, 예약할 것처럼 나눠서 같이 적어 둬요</span>
@@ -161,7 +185,7 @@ function MemoBoard() {
         </div>
       )}
 
-      {board.data && (categories.length > 0 || editing?.kind === "new-category") && (
+      {board.data && (categories.length > 0 || editing?.kind === "new-category" || lost?.kind === "category-gone") && (
         <div className="memo-board">
           {categories.map((c) => (
             <MemoColumn
@@ -169,16 +193,52 @@ function MemoBoard() {
               category={c}
               editable={editable}
               editing={editing}
+              lostMemoId={lost?.kind === "memo-gone" && lost.categoryId === c.categoryId ? lost.memoId : null}
+              draft={opened.current.draft}
+              onDraft={onDraft}
               error={error}
               busy={busy}
               setEditing={setEditing}
               onRename={(name) => run(() => api.renameMemoCategory(roomId, c.categoryId, name))}
               onDelete={() => void deleteCategory(c)}
               onAddMemo={(content) => run(() => api.addMemo(roomId, c.categoryId, content))}
-              onUpdateMemo={(m, content) => run(() => api.updateMemo(roomId, m.memoId, content))}
+              onUpdateMemo={(m, content, version) => run(() => api.updateMemo(roomId, m.memoId, content, version))}
+              confirmOverwrite={overwrite}
               onDeleteMemo={(m) => void deleteMemo(m)}
             />
           ))}
+          {lost?.kind === "category-gone" && editing && (
+            // 고치던 카테고리가 지워졌다. 쓰던 글은 남겨 두고, 이름이었으면 그 이름으로 다시 만들 수 있게 한다.
+            // 머리 줄 없이 메모지가 맨 위에 오므로, 휴대폰에서 압정이 잘리지 않게 위를 조금 띄운다
+            <section className="memo-col" aria-label="지워진 카테고리에 쓰던 글" style={{ paddingTop: 6 }}>
+              {editing.kind === "rename" ? (
+                <NameForm
+                  key="lost-category"
+                  label="쓰던 이름"
+                  initial={opened.current.draft}
+                  fresh
+                  note={<GoneNote entityType="MEMO_CATEGORY" entityId={lost.categoryId} text={(who) => `${who} ‘${opened.current.categoryName}’ 카테고리를 지웠어요. 쓰던 이름은 그대로 있어요. 이 이름으로 새로 만들 수 있어요.`} />}
+                  submitLabel="새로 만들기"
+                  busy={busy}
+                  error={error}
+                  onDraft={onDraft}
+                  onCancel={() => setEditing(null)}
+                  onSubmit={(name) => run(() => api.addMemoCategory(roomId, name))}
+                />
+              ) : (
+                <MemoForm
+                  key="lost-category"
+                  label="쓰던 글"
+                  initial={opened.current.draft}
+                  note={<GoneNote entityType="MEMO_CATEGORY" entityId={lost.categoryId} text={(who) => `${who} ‘${opened.current.categoryName}’ 카테고리를 지웠어요. 쓰던 글은 그대로 있어요. 필요하면 복사해서 다른 카테고리에 붙여 주세요.`} />}
+                  busy={busy}
+                  error={error}
+                  onDraft={onDraft}
+                  onCancel={() => setEditing(null)}
+                />
+              )}
+            </section>
+          )}
           {editing?.kind === "new-category" && (
             <section className="memo-col" aria-label="새 카테고리">
               <NameForm
@@ -199,23 +259,55 @@ function MemoBoard() {
   );
 }
 
-/** 열려 있는 입력칸이 아직 보드에 있는지. 다른 멤버가 그 카테고리나 메모를 지웠으면 입력칸도 사라진다 */
-function isOpenOnBoard(editing: NonNullable<Editing>, categories: MemoCategoryResponse[]): boolean {
-  switch (editing.kind) {
-    case "new-category":
-      return true;
-    case "rename":
-    case "new-memo":
-      return categories.some((c) => c.categoryId === editing.categoryId);
-    case "memo":
-      return categories.some((c) => c.memos.some((m) => m.memoId === editing.memoId));
+/** 열려 있는 입력칸의 대상이 아직 보드에 있는지. 다른 멤버가 그 카테고리나 메모를 지웠으면 무엇이 지워졌는지 알려 준다 */
+function lostTarget(editing: NonNullable<Editing>, categories: MemoCategoryResponse[]): Lost {
+  if (editing.kind === "new-category") return null;
+  const category = categories.find((c) => c.categoryId === editing.categoryId);
+  if (!category) return { kind: "category-gone", categoryId: editing.categoryId };
+  if (editing.kind === "memo" && !category.memos.some((m) => m.memoId === editing.memoId)) {
+    return { kind: "memo-gone", categoryId: editing.categoryId, memoId: editing.memoId };
   }
+  return null;
+}
+
+/** 이 메모나 카테고리를 마지막으로 바꾼 다른 멤버 이름. 변경 기록에서 가장 최근 기록을 찾고, 못 찾거나 나면 null. key가 바뀌면 다시 찾는다 */
+function useChanger(entityType: "MEMO" | "MEMO_CATEGORY", entityId: number | null, key?: unknown): string | null {
+  const { roomId, myMember } = useRoom();
+  const [changer, setChanger] = useState<string | null>(null);
+  useEffect(() => {
+    if (entityId === null) return;
+    let alive = true;
+    api
+      .changeLogs(roomId, null, 20)
+      .then((page) => {
+        const log = page.items.find((l) => l.entityType === entityType && l.entityId === entityId);
+        if (alive) setChanger(log?.actor && log.actor.memberId !== myMember?.memberId ? log.actor.name : null);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [roomId, entityType, entityId, key, myMember?.memberId]);
+  return changer;
+}
+
+/** 다른 멤버가 지운 것을 알린다. who는 "준호님이"처럼 온다 */
+function GoneNote({ entityType, entityId, text }: { entityType: "MEMO" | "MEMO_CATEGORY"; entityId: number; text: (who: string) => string }) {
+  const changer = useChanger(entityType, entityId);
+  return (
+    <p className="changed-by-other" role="status">
+      {text(changer ? `${changer}님이` : "다른 친구가")}
+    </p>
+  );
 }
 
 function MemoColumn({
   category,
   editable,
   editing,
+  lostMemoId,
+  draft,
+  onDraft,
   error,
   busy,
   setEditing,
@@ -223,18 +315,24 @@ function MemoColumn({
   onDelete,
   onAddMemo,
   onUpdateMemo,
+  confirmOverwrite,
   onDeleteMemo,
 }: {
   category: MemoCategoryResponse;
   editable: boolean;
   editing: Editing;
+  /** 이 카테고리에서 고치던 메모를 다른 멤버가 지웠으면 그 메모 id. 쓰던 글(draft)을 새 메모로 붙일 수 있게 칸을 남긴다 */
+  lostMemoId: number | null;
+  draft: string;
+  onDraft: (text: string) => void;
   error: string | null;
   busy: boolean;
-  setEditing: (next: Editing) => void;
+  setEditing: (next: Editing, draft?: string, categoryName?: string) => void;
   onRename: (name: string) => Promise<boolean>;
   onDelete: () => void;
   onAddMemo: (content: string) => Promise<boolean>;
-  onUpdateMemo: (memo: MemoResponse, content: string) => Promise<boolean>;
+  onUpdateMemo: (memo: MemoResponse, content: string, version: number) => Promise<boolean>;
+  confirmOverwrite: (who: string) => Promise<boolean>;
   onDeleteMemo: (memo: MemoResponse) => void;
 }) {
   const c = category;
@@ -251,6 +349,7 @@ function MemoColumn({
           submitLabel="저장"
           busy={busy}
           error={error}
+          onDraft={onDraft}
           onCancel={() => setEditing(null)}
           onSubmit={onRename}
         />
@@ -264,7 +363,7 @@ function MemoColumn({
             <ColumnMenu
               name={c.name}
               disabled={busy}
-              onRename={() => setEditing({ kind: "rename", categoryId: c.categoryId })}
+              onRename={() => setEditing({ kind: "rename", categoryId: c.categoryId }, c.name, c.name)}
               onDelete={onDelete}
             />
           )}
@@ -272,16 +371,19 @@ function MemoColumn({
       )}
 
       {c.memos.map((m, i) =>
-        sameEditing(editing, { kind: "memo", memoId: m.memoId }) ? (
+        editing?.kind === "memo" && editing.memoId === m.memoId ? (
           <MemoForm
             key={m.memoId}
             label={`${m.writtenBy.name}님의 메모 고치기`}
             initial={m.content}
+            memo={m}
             submitLabel="저장"
             busy={busy}
             error={error}
+            onDraft={onDraft}
             onCancel={() => setEditing(null)}
-            onSubmit={(content) => onUpdateMemo(m, content)}
+            onSubmit={(content, version) => onUpdateMemo(m, content, version ?? m.version)}
+            confirmOverwrite={confirmOverwrite}
             onDelete={() => onDeleteMemo(m)}
           />
         ) : (
@@ -290,7 +392,7 @@ function MemoColumn({
             type="button"
             className="memo-card"
             disabled={!editable}
-            onClick={() => setEditing({ kind: "memo", memoId: m.memoId })}
+            onClick={() => setEditing({ kind: "memo", memoId: m.memoId, categoryId: c.categoryId }, m.content, c.name)}
             aria-label={`메모 고치기: ${m.content}`}
             style={{ "--tilt": TILTS[i % TILTS.length] } as CSSProperties}
           >
@@ -303,6 +405,22 @@ function MemoColumn({
         ),
       )}
 
+      {lostMemoId !== null && (
+        // 고치던 메모가 지워졌다. 쓰던 글은 남겨 두고 새 메모로 붙일 수 있게 한다
+        <MemoForm
+          key={`lost-${lostMemoId}`}
+          label="쓰던 글"
+          initial={draft}
+          fresh
+          note={<GoneNote entityType="MEMO" entityId={lostMemoId} text={(who) => `${who} 이 메모를 지웠어요. 쓰던 글은 그대로 있어요. 새 메모로 붙이거나 그만둘 수 있어요.`} />}
+          submitLabel="새 메모로 붙이기"
+          busy={busy}
+          error={error}
+          onDraft={onDraft}
+          onCancel={() => setEditing(null)}
+          onSubmit={onAddMemo}
+        />
+      )}
       {adding && (
         <MemoForm
           label={`${c.name}에 붙일 한 장`}
@@ -310,6 +428,7 @@ function MemoColumn({
           submitLabel="붙이기"
           busy={busy}
           error={error}
+          onDraft={onDraft}
           onCancel={() => setEditing(null)}
           onSubmit={onAddMemo}
         />
@@ -319,7 +438,7 @@ function MemoColumn({
           type="button"
           className="memo-add"
           aria-label={`${c.name}에 메모 작성`}
-          onClick={() => setEditing({ kind: "new-memo", categoryId: c.categoryId })}
+          onClick={() => setEditing({ kind: "new-memo", categoryId: c.categoryId }, "", c.name)}
         >
           메모 작성
         </button>
@@ -407,27 +526,34 @@ function ColumnMenu({
   );
 }
 
-/** 카테고리 이름 입력칸 (새로 만들기, 이름 바꾸기) */
+/** 카테고리 이름 입력칸 (새로 만들기, 이름 바꾸기). fresh면 initial이 있어도 새로 만드는 것으로 보고 바로 보낸다 */
 function NameForm({
   label,
   initial,
+  fresh,
+  note,
   submitLabel,
   busy,
   error,
+  onDraft,
   onCancel,
   onSubmit,
 }: {
   label: string;
   initial: string;
+  fresh?: boolean;
+  /** 입력칸 위에 띄울 안내 (다른 멤버가 지웠을 때) */
+  note?: ReactNode;
   submitLabel: string;
   busy: boolean;
   error: string | null;
+  onDraft?: (text: string) => void;
   onCancel: () => void;
   onSubmit: (name: string) => Promise<boolean>;
 }) {
   const [name, setName] = useState(initial);
   const trimmed = name.trim();
-  const unchanged = initial !== "" && trimmed === initial;
+  const unchanged = !fresh && initial !== "" && trimmed === initial;
   return (
     <form
       className="memo-form"
@@ -441,6 +567,7 @@ function NameForm({
         if (e.key === "Escape") onCancel();
       }}
     >
+      {note}
       <label className="lb">
         {label}
         <input
@@ -449,7 +576,10 @@ function NameForm({
           maxLength={NAME_MAX}
           placeholder="예: 준비물"
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) => {
+            setName(e.target.value);
+            onDraft?.(e.target.value);
+          }}
         />
       </label>
       {error && <Notice kind="err">{error}</Notice>}
@@ -465,29 +595,53 @@ function NameForm({
   );
 }
 
-/** 메모 입력칸 (새로 쓰기, 고치기). 고칠 때는 지우기도 함께 둔다. Ctrl·Cmd+Enter로 남기고 Esc로 그만둔다 */
+/**
+ * 메모 입력칸 (새로 쓰기, 고치기). 고칠 때는 지우기도 함께 둔다. Ctrl·Cmd+Enter로 남기고 Esc로 그만둔다.
+ * 고칠 때(memo가 있을 때)는 연 순간의 버전을 기억해 두고, 그사이 다른 멤버가 고치면 쓰던 글은 그대로 둔 채 새 내용을 보여 준다.
+ * fresh면 initial이 있어도 새로 쓰는 것으로 보고 바로 보낸다. onSubmit이 없으면 남길 곳이 없어 글만 보여 준다
+ */
 function MemoForm({
   label,
   initial,
+  memo,
+  fresh,
+  note,
   submitLabel,
   busy,
   error,
+  onDraft,
   onCancel,
   onSubmit,
+  confirmOverwrite,
   onDelete,
 }: {
   label: string;
   initial: string;
-  submitLabel: string;
+  /** 고치는 메모. 실시간 소식으로 새 내용이 오면 바뀐다 */
+  memo?: MemoResponse;
+  fresh?: boolean;
+  /** 입력칸 위에 띄울 안내 (다른 멤버가 지웠을 때) */
+  note?: ReactNode;
+  submitLabel?: string;
   busy: boolean;
   error: string | null;
+  onDraft?: (text: string) => void;
   onCancel: () => void;
-  onSubmit: (content: string) => Promise<boolean>;
+  /** version은 서버에 보낼 메모 버전. 고칠 때만 온다 */
+  onSubmit?: (content: string, version?: number) => Promise<boolean>;
+  /** 다른 멤버가 고친 메모를 내 글로 덮어쓸지 묻는다. who는 "준호님이"처럼 온다 */
+  confirmOverwrite?: (who: string) => Promise<boolean>;
   onDelete?: () => void;
 }) {
   const [content, setContent] = useState(initial);
   const ref = useRef<HTMLTextAreaElement>(null);
   const trimmed = content.trim();
+  // 고치기 시작할 때 본 버전. 저장할 때 이 값을 보내서, 그사이 다른 멤버가 고쳤으면 서버가 409로 막는다.
+  // 내 저장이 도는 동안에는 보지 않는다. 내 저장으로 오른 버전을 남이 고친 것으로 보면 안 된다
+  const [baseVersion, setBaseVersion] = useState(memo?.version ?? 0);
+  const changedByOther = memo !== undefined && !busy && memo.version !== baseVersion;
+  const changer = useChanger("MEMO", changedByOther && memo ? memo.memoId : null, memo?.version);
+  const who = changer ? `${changer}님이` : "다른 친구가";
 
   // 고칠 때는 글 끝에 커서를 둔다
   useEffect(() => {
@@ -497,11 +651,18 @@ function MemoForm({
     t.setSelectionRange(t.value.length, t.value.length);
   }, []);
 
-  function submit() {
-    if (!trimmed || busy) return;
-    // 바뀐 것이 없으면 요청 없이 닫는다
-    if (trimmed === initial.trim() && initial !== "") return onCancel();
-    void onSubmit(trimmed);
+  async function submit() {
+    if (!onSubmit || !trimmed || busy) return;
+    // 바뀐 것이 없으면 요청 없이 닫는다. 그사이 남이 고쳤어도 내가 고친 게 없으니 남의 글을 되돌리지 않는다
+    if (!fresh && trimmed === initial.trim() && initial !== "") return onCancel();
+    if (!memo) return void onSubmit(trimmed);
+    // 새 내용을 보고도 내 글로 저장하려면 먼저 묻고, 그러면 지금 버전으로 보낸다
+    let version = baseVersion;
+    if (changedByOther) {
+      if (confirmOverwrite && !(await confirmOverwrite(who))) return;
+      version = memo.version;
+    }
+    void onSubmit(trimmed, version);
   }
 
   return (
@@ -509,17 +670,36 @@ function MemoForm({
       className="memo-form"
       onSubmit={(e) => {
         e.preventDefault();
-        submit();
+        void submit();
       }}
       onKeyDown={(e) => {
         if (e.key === "Escape") onCancel();
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
           e.preventDefault();
-          submit();
+          void submit();
         }
       }}
     >
       <span className="memo-pin" aria-hidden="true" />
+      {note}
+      {changedByOther && memo && (
+        <div className="changed-by-other" role="status">
+          <p style={{ margin: 0 }}>{who} 방금 이 메모를 고쳤어요. 내 글은 그대로 있어요. 새 내용을 보고 다시 저장해 주세요.</p>
+          {/* 새 내용은 안내 문구와 구분되게 보통 굵기의 본문 색으로 보여 준다 */}
+          <p style={{ margin: "4px 0", fontWeight: 400, color: "var(--ink)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>“{memo.content}”</p>
+          <button
+            type="button"
+            className="linkbtn"
+            onClick={() => {
+              setContent(memo.content);
+              onDraft?.(memo.content);
+              setBaseVersion(memo.version);
+            }}
+          >
+            새 내용에서 다시 고치기
+          </button>
+        </div>
+      )}
       <label className="lb">
         {label}
         <textarea
@@ -529,7 +709,10 @@ function MemoForm({
           maxLength={CONTENT_MAX}
           placeholder="같이 알아 둘 것을 적어요"
           value={content}
-          onChange={(e) => setContent(e.target.value)}
+          onChange={(e) => {
+            setContent(e.target.value);
+            onDraft?.(e.target.value);
+          }}
         />
       </label>
       {content.length > CONTENT_MAX - 100 && (
@@ -545,11 +728,13 @@ function MemoForm({
           </button>
         )}
         <button type="button" className="btn btn-ghost" onClick={onCancel}>
-          그만두기
+          {onSubmit ? "그만두기" : "닫기"}
         </button>
-        <button type="submit" className="btn btn-accent btn-sm" disabled={busy || !trimmed}>
-          {submitLabel}
-        </button>
+        {onSubmit && (
+          <button type="submit" className="btn btn-accent btn-sm" disabled={busy || !trimmed}>
+            {submitLabel}
+          </button>
+        )}
       </span>
     </form>
   );

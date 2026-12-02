@@ -365,6 +365,8 @@ export interface MemoResponse {
   writtenBy: MemoMember;
   createdAt: string;
   modifiedAt: string;
+  /** 처음 0, 내용이 바뀔 때마다 1씩 오른다. 고칠 때 그대로 보내서 다른 멤버가 먼저 고쳤는지 서버가 확인한다 */
+  version: number;
 }
 
 /** 메모 카테고리 하나와 그 안의 메모. 메모는 목록 순서가 화면 순서다 */
