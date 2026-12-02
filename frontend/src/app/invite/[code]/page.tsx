@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState, type CSSProperties } from "react";
+import { PlaceDeadlineNotice } from "@/components/PlaceDeadlineNotice";
 import { isCoordinated } from "@/components/room";
 import { Loading, Notice, PlaneIcon } from "@/components/ui";
 import { ApiError, api, errorMessage } from "@/lib/api";
@@ -95,10 +96,12 @@ export default function InvitePage() {
                   <li>
                     <b>가고 싶은 곳을 모아 일정을 짜요</b>
                     <br />
-                    <span className="small muted">모두 동의하면 확정돼요</span>
+                    <span className="small muted">기한 안에 모두 원하면 확정, 기한이 지나면 응답자 과반수로 확정돼요</span>
                   </li>
                 </ol>
               )}
+              {/* 나중에 들어오는 멤버도 참여 전에 응답 기한과 미응답 처리를 알 수 있게 한다. 장소를 고르는 단계 전후에만 보인다 */}
+              {coordinated && (p.status === "SURVEYING" || p.status === "PLANNING") && <PlaceDeadlineNotice startDate={p.startDate} variant="compact" />}
               {!coordinated && (
                 <ol className="stack" style={{ margin: 0, paddingLeft: 20, gap: 8 }}>
                   <li>

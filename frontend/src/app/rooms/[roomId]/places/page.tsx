@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import { useConfirm } from "@/components/ConfirmDialog";
+import { PlaceDeadlineNotice } from "@/components/PlaceDeadlineNotice";
 import { isCoordinated, useRoom } from "@/components/room";
 import { Avatar, Faces, Loading, Notice } from "@/components/ui";
 import { ApiError, api, errorMessage } from "@/lib/api";
-import { dateTimeLabel, feedTime, remaining, withObject } from "@/lib/format";
+import { dateTimeLabel, feedTime, nowKst, remaining, withObject } from "@/lib/format";
 import { topics, useApi } from "@/lib/hooks";
 import type { PlaceCandidateItem, PlaceDetailResponse, PlaceReactionType, PlaceSearchItem, PlaceStage } from "@/lib/types";
 
@@ -42,6 +43,9 @@ function CoordinatedPlaces() {
           </span>
         )}
       </div>
+
+      {/* 모든 멤버(나중에 들어온 사람 포함)가 표시를 누르는 곳이라 규칙을 가장 자세히 보여 준다 */}
+      {(room.status === "SURVEYING" || room.status === "PLANNING") && <PlaceDeadlineNotice startDate={room.startDate} variant="room" />}
 
       {!editable && (
         <Notice>
@@ -334,6 +338,24 @@ function FreePlaces() {
   );
 }
 
+/**
+ * 후보의 응답 기한까지 남은 시간. 카드와 자세히 보기에서 같은 모양으로 쓴다.
+ * 평소엔 회색 테두리(tag n), 6시간이 안 남으면 accent(tag)로 바꿔 서두르게 한다
+ */
+function DeadlineTag({ deadline }: { deadline: string }) {
+  const urgent = kstEpochDiff(deadline) < 6 * 3_600_000;
+  return (
+    <span className={urgent ? "tag" : "tag n"} title={`${dateTimeLabel(deadline)}까지 응답하지 않으면 미응답 처리돼요`}>
+      {remaining(deadline)}
+    </span>
+  );
+}
+
+/** 지금부터 한국 시각 value까지 남은 ms */
+function kstEpochDiff(value: string): number {
+  return Date.parse(`${value.slice(0, 19)}Z`) - Date.parse(`${nowKst()}Z`);
+}
+
 function PlaceCard({ item, active, onOpen }: { item: PlaceCandidateItem; active: boolean; onOpen: () => void }) {
   return (
     <button type="button" className="pcard" aria-current={active} onClick={onOpen} aria-label={`${item.name} 자세히 보기`}>
@@ -349,11 +371,7 @@ function PlaceCard({ item, active, onOpen }: { item: PlaceCandidateItem; active:
               {item.canConfirm ? "과반수 확정 가능" : "미응답 마감"}
             </span>
           ) : (
-            item.votingDeadlineAt && (
-              <span className="tag" title={`${dateTimeLabel(item.votingDeadlineAt)}까지`}>
-                {remaining(item.votingDeadlineAt)}
-              </span>
-            )
+            item.votingDeadlineAt && <DeadlineTag deadline={item.votingDeadlineAt} />
           )}
         </span>
       )}
@@ -546,11 +564,7 @@ function PlacePanel({
           {!confirmed && deadlineProcessedAt && (
             <span className={canConfirm ? "tag ok" : "tag n"}>{canConfirm ? "과반수 확정 가능" : "미응답 마감"}</span>
           )}
-          {!confirmed && !deadlineProcessedAt && votingDeadlineAt && (
-            <span className="tag n" title={`${dateTimeLabel(votingDeadlineAt)}까지`}>
-              {remaining(votingDeadlineAt)}
-            </span>
-          )}
+          {!confirmed && !deadlineProcessedAt && votingDeadlineAt && <DeadlineTag deadline={votingDeadlineAt} />}
         </div>
         <button type="button" className="btn btn-ghost" onClick={onClose} aria-label="닫기">
           닫기

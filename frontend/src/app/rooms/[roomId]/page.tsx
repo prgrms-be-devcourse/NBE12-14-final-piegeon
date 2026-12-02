@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import { isCoordinated, useRoom } from "@/components/room";
 import { CategoryIcon } from "@/components/CategoryIcon";
+import { PlaceDeadlineNotice } from "@/components/PlaceDeadlineNotice";
 import { Avatar, CopyButton, Faces, PlaneIcon } from "@/components/ui";
 import { api } from "@/lib/api";
 import { dDay, dateLabel, dateTimeLabel, feedTime, tripLength } from "@/lib/format";
@@ -37,7 +38,12 @@ function nextStep(room: RoomDetailResponse, mySubmitted: boolean, myTurn: Agenda
       // 일정을 짜는 중에도 직접 연 안건에 투표할 수 있다
       if (myTurn.length > 0)
         return { title: `내 선택이 필요한 게 ${myTurn.length}개 있어요`, desc: "모두 같은 걸 골라야 정해져요", href: `${base}/vote`, cta: "정하러 가기" };
-      return { title: "가고 싶은 곳을 모아 일정을 짜요", desc: "모두 원하는 곳을 확정해서 일정에 넣어요", href: `${base}/places`, cta: "가고 싶은 곳 보기" };
+      return {
+        title: "가고 싶은 곳을 모아 일정을 짜요",
+        desc: "기한 안에 모두 원하거나, 기한이 지나 응답자 과반수가 원하는 곳을 확정해서 일정에 넣어요",
+        href: `${base}/places`,
+        cta: "가고 싶은 곳 보기",
+      };
     case "REVIEWING":
       return { title: "최종 일정에 동의해 주세요", desc: "모두 동의하면 일정이 잠기고 확정돼요", href: `${base}/schedule`, cta: "일정에서 보기" };
     case "FINALIZED":
@@ -100,6 +106,11 @@ function CoordinatedHome() {
         <h1 className="home-title">{room.name}</h1>
 
         <StepLine step={step} />
+
+        {/* 나중에 들어온 멤버도 홈에서 바로 응답 기한과 미응답 처리를 본다. 장소를 고르는 단계 전후에만 보인다 */}
+        {(room.status === "SURVEYING" || room.status === "PLANNING") && (
+          <PlaceDeadlineNotice startDate={room.startDate} variant="compact" href={`${base}/places`} />
+        )}
 
         {room.members.length <= 1 && room.status === "SURVEYING" && (
           <section className="card" aria-labelledby="invite-h">

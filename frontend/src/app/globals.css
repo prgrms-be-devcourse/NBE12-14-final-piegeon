@@ -530,6 +530,45 @@ textarea.memo-input { min-height: 4.5em; max-height: 16em; }
 .react-group li { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
 .placeitem .nm { font-size: 16px; }
 
+/* 조율 방 장소 후보의 응답 기한 · 미응답 처리 안내. 경보가 아닌 규칙 안내라 바탕 없이 얇은 선과 왼쪽 accent 막대로만 구분한다 */
+.dl-rule {
+  container-type: inline-size; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 14px 19px; border-radius: 14px;
+  box-shadow: inset 0 0 0 1px var(--line), inset 3px 0 0 var(--accent); color: var(--ink); text-align: left;
+}
+.dl-kicker { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--accent); }
+.dl-title { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.45; }
+.dl-title b { color: var(--accent); font-weight: 700; }
+.dl-sub { margin: -6px 0 0; }
+.dl-points { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+.dl-points li { position: relative; padding-left: 14px; }
+.dl-points li::before { content: ""; position: absolute; left: 2px; top: 0.62em; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.dl-points b { color: var(--ink); font-weight: 600; }
+.dl-phases {
+  list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); overflow: hidden;
+}
+.dl-phases li { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; min-width: 0; font-size: 12px; line-height: 1.4; color: var(--ink-2); }
+.dl-phases li + li { border-left: 1px solid var(--line); }
+.dl-phases .len { font-size: 14px; font-weight: 600; color: var(--ink); }
+.dl-phases li[aria-current="step"] { background: var(--accent-soft); color: var(--accent-strong); }
+.dl-phases li[aria-current="step"] .len { color: var(--accent); }
+.dl-phases li.past { opacity: 0.45; }
+.dl-now { align-self: flex-start; font-size: 11px; font-weight: 700; color: var(--accent); }
+@container (max-width: 560px) {
+  .dl-phases { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dl-phases li:nth-child(3) { border-left: 0; }
+  .dl-phases li:nth-child(n + 3) { border-top: 1px solid var(--line); }
+}
+.dl-foot { margin: 0; font-size: 12px; line-height: 1.5; color: var(--ink-2); }
+/* details는 브라우저에 따라 flex가 먹지 않아 간격을 margin으로 준다 */
+.dl-more > * + * { margin-top: 10px; }
+.dl-more summary { cursor: pointer; font-size: 13px; color: var(--ink-2); list-style: none; width: fit-content; }
+.dl-more summary::-webkit-details-marker { display: none; }
+.dl-more summary::before { content: "▸ "; color: var(--accent); }
+.dl-more[open] summary::before { content: "▾ "; }
+.dl-more summary:hover { color: var(--ink); }
+.dl-link { align-self: flex-start; text-decoration: none; }
+
 /* 옆 패널 */
 .with-panel { display: flex; gap: 20px; align-items: flex-start; }
 .panel {
