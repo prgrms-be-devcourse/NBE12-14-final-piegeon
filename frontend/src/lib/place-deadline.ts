@@ -29,26 +29,77 @@ export interface PostDeadlineConfirmation {
   minResponders: number;
   /** 가고 싶어요 + 별로예요 (미응답 제외) */
   responded: number;
+  /** 아직 '가고 싶어요'·'별로예요'를 누르지 않은 멤버 수 (미응답 포함) */
+  nonVoters: number;
   /** 응답자가 minResponders 이상이고, 가고 싶어요가 응답자 과반수인지 */
   canConfirm: boolean;
   /** 응답자 수가 모자라서 확정할 수 없는지 (과반수 여부와 별개) */
   lacksResponders: boolean;
-  /** 확정하려면 '가고 싶어요'가 몇 명 더 필요한지. 확정할 수 있으면 0 */
+  /**
+   * 남은 미응답·미표시 멤버가 모두 '가고 싶어요'를 눌러도 과반수가 안 되어,
+   * 이미 '별로예요'를 누른 사람이 마음을 바꿔야 확정할 수 있는지
+   */
+  needsFlip: boolean;
+  /** 확정하려면 '가고 싶어요'가 몇 명 더 필요한지. 확정할 수 있으면 0 (항상 activeMemberCount - want 이하) */
   needed: number;
+  /** needsFlip일 때 '별로예요'에서 '가고 싶어요'로 바꿔야 하는 최소 인원. 아니면 0 (항상 nope 이하) */
+  flipsNeeded: number;
 }
 
 /**
  * 기한(미응답 처리) 뒤 확정 판정. 백엔드 PlaceCandidate.canConfirm의 기한 뒤 분기와 같은 식이다.
  * - minResponders = min(2, activeMemberCount)
  * - canConfirm = activeMemberCount > 0 && responded >= minResponders && want * 2 > responded
- * - needed = max(nope - want + 1, minResponders - responded)
+ * - nonVoters = max(0, activeMemberCount - responded)
+ * - neededByAdding = max(nope - want + 1, minResponders - responded)
+ * - needsFlip = !canConfirm && neededByAdding > nonVoters
+ *   - !needsFlip: nonVoters 중 neededByAdding명이 '가고 싶어요'를 누르면 확정 가능
+ *   - needsFlip: 기존 '별로예요' 투표자가 '가고 싶어요'로 바꿔야 확정 가능 (1~2인 방은 전원 WANT, 3인 이상은 1명 바꿀 때마다 want - nope가 +2)
  */
 export function postDeadlineConfirmation(want: number, nope: number, activeMemberCount: number): PostDeadlineConfirmation {
-  const minResponders = Math.min(MIN_POST_DEADLINE_RESPONDERS, activeMemberCount);
+  const safeMembers = Math.max(0, activeMemberCount);
+  const minResponders = Math.min(MIN_POST_DEADLINE_RESPONDERS, safeMembers);
   const responded = want + nope;
-  const canConfirm = activeMemberCount > 0 && responded >= minResponders && want * 2 > responded;
-  const needed = canConfirm ? 0 : Math.max(nope - want + 1, minResponders - responded);
-  return { minResponders, responded, canConfirm, lacksResponders: responded < minResponders, needed };
+  const nonVoters = Math.max(0, safeMembers - responded);
+  const canConfirm = safeMembers > 0 && responded >= minResponders && want * 2 > responded;
+  const lacksResponders = responded < minResponders;
+
+  if (canConfirm || safeMembers === 0) {
+    return { minResponders, responded, nonVoters, canConfirm, lacksResponders, needsFlip: false, needed: 0, flipsNeeded: 0 };
+  }
+
+  const neededByAdding = Math.max(nope - want + 1, minResponders - responded);
+  const needsFlip = neededByAdding > nonVoters;
+
+  if (!needsFlip) {
+    return { minResponders, responded, nonVoters, canConfirm, lacksResponders, needsFlip: false, needed: neededByAdding, flipsNeeded: 0 };
+  }
+
+  if (safeMembers === 1) {
+    const flipsNeeded = Math.min(nope, 1);
+    return { minResponders, responded, nonVoters, canConfirm, lacksResponders, needsFlip: true, needed: Math.max(0, 1 - want), flipsNeeded };
+  }
+
+  if (safeMembers === 2) {
+    // 2인 방은 기한이 지나도 두 명 모두 '가고 싶어요'여야 확정된다
+    const flipsNeeded = nope;
+    return { minResponders, responded, nonVoters, canConfirm, lacksResponders, needsFlip: true, needed: Math.max(0, 2 - want), flipsNeeded };
+  }
+
+  // 3인 이상 방에서 needsFlip이면 항상 responded >= 2이며, '별로예요' 1명이 바꾸면 (want - nope)가 +2 변한다
+  const flipsNeeded = Math.floor((nope - want) / 2) + 1;
+  return { minResponders, responded, nonVoters, canConfirm, lacksResponders, needsFlip: true, needed: flipsNeeded, flipsNeeded };
+}
+
+/**
+ * 기한 뒤 확정 조건을 방 인원에 맞춰 한 문장으로. 최소 응답자 수가 min(2, 멤버 수)라서
+ * 2명 방은 기한이 지나도 둘 다 가고 싶어해야 하고(2명 중 과반수 = 2명), 1명 방은 혼자 누르면 된다.
+ * 인원을 모르면(undefined) 보통 방 기준으로 쓴다
+ */
+export function postDeadlineRuleSentence(memberCount?: number): string {
+  if (memberCount === 1) return "혼자 쓰는 방이라 기한과 상관없이 '가고 싶어요'를 누르면 확정할 수 있어요";
+  if (memberCount === 2) return "두 명뿐인 방이라 기한이 지나도 둘 다 가고 싶어해야 확정할 수 있어요";
+  return "기한이 지나면 최소 2명이 응답하고 응답자 과반수가 가고 싶어할 때 확정할 수 있어요";
 }
 
 /**

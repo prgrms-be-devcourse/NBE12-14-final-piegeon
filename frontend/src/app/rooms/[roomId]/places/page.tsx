@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { PlaceDeadlineNotice } from "@/components/PlaceDeadlineNotice";
 import { isCoordinated, useRoom } from "@/components/room";
@@ -8,8 +8,8 @@ import { Avatar, Faces, Loading, Notice } from "@/components/ui";
 import { ApiError, api, errorMessage } from "@/lib/api";
 import { dateTimeLabel, feedTime, nowKst, remaining, withObject } from "@/lib/format";
 import { topics, useApi } from "@/lib/hooks";
-import { postDeadlineConfirmation } from "@/lib/place-deadline";
-import type { PlaceCandidateItem, PlaceDetailResponse, PlaceReactionType, PlaceSearchItem, PlaceStage } from "@/lib/types";
+import { postDeadlineConfirmation, postDeadlineRuleSentence } from "@/lib/place-deadline";
+import type { PlaceCandidateItem, PlaceDetailResponse, PlaceReactionType, PlaceSearchItem, PlaceStage, RoomStatus } from "@/lib/types";
 
 const COLUMNS: { stage: PlaceStage; title: string; desc: string }[] = [
   { stage: "COMPLEMENT", title: "한 명만 원해요", desc: "올린 사람만 가고 싶어요" },
@@ -30,13 +30,18 @@ function CoordinatedPlaces() {
   const editable = room.status === "PLANNING";
   const candidates = board.data?.candidates ?? [];
   const selectedItem = candidates.find((c) => c.placeId === selected) ?? null;
+  const memberCount = board.data?.activeMemberCount;
 
   return (
     <>
       <div className="head">
         <div>
           <h1>가고 싶은 곳</h1>
-          <p>카드를 눌러 가고 싶은지 표시하고 댓글을 남겨요. 기한 전엔 모두 가고 싶어하면, 기한이 지나면 최소 2명이 응답하고 응답자 과반수가 가고 싶어할 때 확정해서 일정에 넣을 수 있어요</p>
+          <p>
+            {room.status === "SURVEYING" || room.status === "PLANNING"
+              ? `카드를 눌러 가고 싶은지 표시하고 댓글을 남겨요. ${confirmRuleLead(memberCount)}`
+              : "함께 모은 곳이에요. 카드를 눌러 누가 가고 싶어했는지와 댓글을 볼 수 있어요"}
+          </p>
         </div>
         {board.data && (
           <span className="small muted">
@@ -46,13 +51,11 @@ function CoordinatedPlaces() {
       </div>
 
       {/* 모든 멤버(나중에 들어온 사람 포함)가 표시를 누르는 곳이라 규칙을 가장 자세히 보여 준다 */}
-      {(room.status === "SURVEYING" || room.status === "PLANNING") && <PlaceDeadlineNotice startDate={room.startDate} variant="room" />}
+      {(room.status === "SURVEYING" || room.status === "PLANNING") && <PlaceDeadlineNotice startDate={room.startDate} variant="room" memberCount={memberCount} />}
 
       {!editable && (
         <Notice>
-          {room.status === "SURVEYING"
-            ? "같이 정하기가 끝나면 장소를 올릴 수 있어요. 지금은 둘러보고 댓글만 남길 수 있어요."
-            : "지금 단계에서는 장소를 올리거나 표시를 바꿀 수 없어요."}
+          {LOCKED_REASON[room.status]}
         </Notice>
       )}
       {editable && board.data && (
@@ -60,7 +63,7 @@ function CoordinatedPlaces() {
           full={candidates.length >= board.data.limit}
           onRegistered={(placeId) => {
             void board.reload();
-            setSelected(placeId);
+            if (placeId) setSelected(placeId);
           }}
         />
       )}
@@ -87,6 +90,7 @@ function CoordinatedPlaces() {
                       item={c}
                       active={selected === c.placeId}
                       showDeadline={editable}
+                      memberCount={memberCount}
                       onOpen={() => setSelected(c.placeId)}
                     />
                   ))}
@@ -98,6 +102,7 @@ function CoordinatedPlaces() {
             <PlacePanel
               key={selectedItem.placeId}
               item={selectedItem}
+              memberCount={memberCount}
               onClose={() => setSelected(null)}
               onChanged={() => void board.reload()}
               onDeleted={() => {
@@ -110,12 +115,44 @@ function CoordinatedPlaces() {
       )}
       {board.data && candidates.length === 0 && (
         <div className="card empty">
-          <b>아직 올라온 곳이 없어요</b>
-          <span>{editable ? "위에서 장소를 찾아 첫 후보를 올려 보세요" : "같이 정하기가 끝나면 장소를 모아요"}</span>
+          <b>{EMPTY_PLACE_COPY[room.status].title}</b>
+          <span>{EMPTY_PLACE_COPY[room.status].desc}</span>
         </div>
       )}
     </>
   );
+}
+
+/** 장소를 올리거나 표시를 바꿀 수 없는 단계마다 그 까닭 */
+const LOCKED_REASON: Record<RoomStatus, string> = {
+  SURVEYING: "같이 정하기가 끝나면 장소를 올릴 수 있어요. 지금은 둘러보고 댓글만 남길 수 있어요.",
+  PLANNING: "",
+  REVIEWING: "최종 확정 투표 중이라 장소를 올리거나 표시를 바꿀 수 없어요. 반대가 나와 투표가 끝나면 다시 고를 수 있어요.",
+  FINALIZED: "여행이 확정돼서 장소를 올리거나 표시를 바꿀 수 없어요.",
+  EXPIRED: "방이 닫혀서 장소를 올리거나 표시를 바꿀 수 없어요.",
+};
+
+/** 올라온 후보가 하나도 없을 때 방 단계별 안내 */
+const EMPTY_PLACE_COPY: Record<RoomStatus, { title: string; desc: string }> = {
+  SURVEYING: { title: "아직 올라온 곳이 없어요", desc: "같이 정하기가 끝나면 장소를 모아요" },
+  PLANNING: { title: "아직 올라온 곳이 없어요", desc: "위에서 장소를 찾아 첫 후보를 올려 보세요" },
+  REVIEWING: { title: "올라온 장소 후보가 없어요", desc: "최종 확정 투표가 끝나고 다시 일정을 짜게 되면 장소를 올릴 수 있어요" },
+  FINALIZED: { title: "올라온 곳이 없어요", desc: "확정된 장소 없이 일정이 마무리됐어요" },
+  EXPIRED: { title: "올라온 곳이 없어요", desc: "방이 닫혀 장소를 모을 수 없어요" },
+};
+
+/** 기한 뒤 확정 가능할 때 카드·패널 꼬리표. 1~2인 방이나 전원 동의 상태에서는 '과반수' 표현을 쓰지 않는다 */
+function postDeadlineConfirmTag(memberCount?: number, stage?: PlaceStage): string {
+  if (memberCount !== undefined && memberCount <= 2) return "확정 가능";
+  if (stage === "FULL") return "확정 가능";
+  return "과반수 확정 가능";
+}
+
+/** 머리말의 확정 규칙. 최소 응답자 수가 min(2, 멤버 수)라서 1~2명 방은 기한 전후 규칙이 사실상 같다 */
+function confirmRuleLead(memberCount?: number): string {
+  if (memberCount === 1) return "'가고 싶어요'를 누른 곳은 확정해서 일정에 넣을 수 있어요";
+  if (memberCount === 2) return "둘 다 가고 싶어하면 확정해서 일정에 넣을 수 있어요";
+  return "기한 전엔 모두 가고 싶어하면, 기한이 지나면 최소 2명이 응답하고 응답자 과반수가 가고 싶어할 때 확정해서 일정에 넣을 수 있어요";
 }
 
 // 표시 종류별 묶음. 순서대로 보여 주고, 아무도 없는 묶음은 줄을 그리지 않는다
@@ -159,10 +196,40 @@ function ReactionSummary({
   // 최종 투표 중에는 기한이 멈췄다가 돌아올 때 늘어나고, 확정·종료된 방에서는 표시·확정을 못 하므로 안내하지 않는다
   if (planning && !confirmed) {
     if (processed) {
-      // 서버 canConfirm을 따르고, 몇 명 더 필요한지와 이유(응답자 수 부족 / 과반수 미달)만 같은 식으로 계산한다
+      // 서버 canConfirm을 따르고, 몇 명 더 필요한지·마음을 바꿔야 하는지만 같은 식으로 계산한다
       const rule = postDeadlineConfirmation(wantCount, nopeCount, detail.activeMemberCount);
       if (detail.canConfirm) {
-        hint = "기한이 지나 미응답 처리됐어요. 응답자 과반수가 가고 싶어해서 확정할 수 있어요";
+        if (detail.activeMemberCount === 1) {
+          hint = "기한이 지났지만 '가고 싶어요'를 눌러서 바로 확정할 수 있어요";
+        } else if (detail.activeMemberCount === 2) {
+          hint = "기한이 지났지만 두 명 모두 가고 싶어해서 확정할 수 있어요";
+        } else if (wantCount >= detail.activeMemberCount) {
+          hint = "기한이 지나 미응답 처리됐어요. 모두 가고 싶어해서 확정할 수 있어요";
+        } else {
+          hint = "기한이 지나 미응답 처리됐어요. 응답자 과반수가 가고 싶어해서 확정할 수 있어요";
+        }
+      } else if (detail.activeMemberCount === 1) {
+        hint = rule.needsFlip
+          ? "기한이 지나 미응답 처리됐어요. 혼자 쓰는 방이라 '가고 싶어요'로 바꾸면 바로 확정할 수 있어요"
+          : "기한이 지나 미응답 처리됐어요. 혼자 쓰는 방이라 '가고 싶어요'를 누르면 바로 확정할 수 있어요";
+      } else if (detail.activeMemberCount === 2) {
+        if (rule.needsFlip) {
+          if (wantCount === 1) {
+            hint = "기한이 지나 미응답 처리됐어요. 두 명 모두 가고 싶어해야 해서 '별로예요'를 누른 1명이 마음을 바꿔야 확정할 수 있어요";
+          } else if (rule.flipsNeeded >= 2) {
+            hint = "기한이 지나 미응답 처리됐어요. 두 명 모두 '가고 싶어요'로 바꿔야 확정할 수 있어요";
+          } else {
+            hint =
+              "기한이 지나 미응답 처리됐어요. 두 명 모두 가고 싶어해야 해서 '별로예요'를 누른 1명이 마음을 바꾸고 나머지 1명도 '가고 싶어요'를 눌러야 확정할 수 있어요";
+          }
+        } else {
+          hint =
+            rule.needed === 1
+              ? "기한이 지나 미응답 처리됐어요. 두 명 모두 '가고 싶어요'를 눌러야 확정할 수 있어요. 1명 더 필요해요"
+              : "기한이 지나 미응답 처리됐어요. 두 명 모두 '가고 싶어요'를 눌러야 확정할 수 있어요";
+        }
+      } else if (rule.needsFlip) {
+        hint = `기한이 지나 미응답 처리됐어요. 응답자 ${rule.responded}명 중 '별로예요'가 많아 ${rule.flipsNeeded}명이 '가고 싶어요'로 바꿔야 확정할 수 있어요`;
       } else if (rule.lacksResponders) {
         hint = `기한이 지나 미응답 처리됐어요. 최소 ${rule.minResponders}명이 응답하고 응답자 과반수가 가고 싶어해야 확정할 수 있어요. 지금 응답 ${rule.responded}명, '가고 싶어요'가 ${rule.needed}명 더 필요해요`;
       } else {
@@ -171,10 +238,15 @@ function ReactionSummary({
     } else {
       // 모두 원하면 아래 확정 상자가 알려 준다. 그 전까지만 몇 명 남았는지 적는다
       const left = detail.activeMemberCount - detail.agreeCount;
-      if (left > 0) hint = `모두 가고 싶어하면 확정할 수 있어요. ${left}명 남았어요`;
+      if (left > 0) {
+        hint =
+          detail.activeMemberCount === 1
+            ? "'가고 싶어요'를 누르면 바로 확정할 수 있어요"
+            : `모두 가고 싶어하면 확정할 수 있어요. ${left}명 남았어요`;
+      }
       if (detail.votingDeadlineAt) {
         const due = endsAtDeparture ? `출발일 0시(${dateTimeLabel(detail.votingDeadlineAt)})` : dateTimeLabel(detail.votingDeadlineAt);
-        deadlineNote = `${due}까지 응답하지 않으면 미응답 처리되고, 그 뒤엔 최소 2명이 응답하고 응답자 과반수가 가고 싶어하면 확정할 수 있어요`;
+        deadlineNote = `${due}까지 응답하지 않으면 미응답 처리돼요. ${postDeadlineRuleSentence(detail.activeMemberCount)}`;
       }
     }
   }
@@ -248,7 +320,7 @@ function FreePlaces() {
     const others = item.suggestedBy.memberId !== myMember?.memberId;
     const ok = await confirm({
       title: `${withObject(item.name)} 지울까요?`,
-      body: "남긴 댓글도 함께 지워져요. 다시 올리면 일정에 넣을 수 있어요.",
+      body: "다시 올리면 일정에 넣을 수 있어요.",
       notes: others ? [`${item.suggestedBy.name}님이 올린 곳이에요.`] : undefined,
       confirmLabel: "지우기",
     });
@@ -354,7 +426,7 @@ function FreePlaces() {
       {board.data && places.length === 0 && (
         <div className="card empty">
           <b>아직 올린 곳이 없어요</b>
-          <span>위에서 장소를 찾아 올리면 바로 일정에 넣을 수 있어요</span>
+          <span>{editable ? "위에서 장소를 찾아 올리면 바로 일정에 넣을 수 있어요" : "방이 닫혀 장소를 올릴 수 없어요"}</span>
         </div>
       )}
       {dialog}
@@ -384,7 +456,19 @@ function kstEpochDiff(value: string): number {
  * showDeadline: 기한 꼬리표는 방이 PLANNING일 때만 보인다. 최종 투표(REVIEWING) 중에는 기한이 멈췄다가 돌아올 때 늘어나고,
  * 확정·종료된 방에서는 더 이상 표시·확정을 할 수 없어서 남은 시간이나 "과반수 확정 가능"이 틀린 안내가 된다
  */
-function PlaceCard({ item, active, showDeadline, onOpen }: { item: PlaceCandidateItem; active: boolean; showDeadline: boolean; onOpen: () => void }) {
+function PlaceCard({
+  item,
+  active,
+  showDeadline,
+  memberCount,
+  onOpen,
+}: {
+  item: PlaceCandidateItem;
+  active: boolean;
+  showDeadline: boolean;
+  memberCount?: number;
+  onOpen: () => void;
+}) {
   return (
     <button type="button" className="pcard" aria-current={active} onClick={onOpen} aria-label={`${item.name} 자세히 보기`}>
       {item.stage === "CONFIRMED" && <span className="stamp" aria-hidden="true">확정</span>}
@@ -396,7 +480,7 @@ function PlaceCard({ item, active, showDeadline, onOpen }: { item: PlaceCandidat
         <span className="row" style={{ gap: 6 }}>
           {item.deadlineProcessedAt ? (
             <span className={item.canConfirm ? "tag ok" : "tag n"}>
-              {item.canConfirm ? "과반수 확정 가능" : "미응답 마감"}
+              {item.canConfirm ? postDeadlineConfirmTag(memberCount, item.stage) : "기한 지남"}
             </span>
           ) : (
             item.votingDeadlineAt && <DeadlineTag deadline={item.votingDeadlineAt} />
@@ -443,7 +527,8 @@ function PlaceSearch({
   full: boolean;
   /** 꽉 찼을 때의 안내. 조율 방이 아니면 정리할 곳이 다르다 */
   fullHint?: string;
-  onRegistered: (placeId: number) => void;
+  /** 새로 올렸거나 이미 올라와 있던 곳의 id. 서버가 알려 주지 않으면 없다 */
+  onRegistered: (placeId?: number) => void;
 }) {
   const { roomId } = useRoom();
   const [query, setQuery] = useState("");
@@ -476,8 +561,10 @@ function PlaceSearch({
       onRegistered(created.placeId);
     } catch (err) {
       if (err instanceof ApiError && err.code === "PLACE_ALREADY_REGISTERED") {
+        // 검색한 뒤 다른 친구가 먼저 올린 경우다. 보드를 다시 불러오고, 결과 버튼도 '이미 올라왔어요'로 막는다
         const data = err.data as { placeId?: number } | undefined;
-        if (data?.placeId) onRegistered(data.placeId);
+        setResults((prev) => prev?.map((r) => (r.googlePlaceId === p.googlePlaceId ? { ...r, alreadyRegistered: true } : r)) ?? null);
+        onRegistered(data?.placeId);
       }
       setError(errorMessage(err));
     } finally {
@@ -537,19 +624,21 @@ function PlaceSearch({
 
 function PlacePanel({
   item,
+  memberCount,
   onClose,
   onChanged,
   onDeleted,
 }: {
   item: PlaceCandidateItem;
+  memberCount?: number;
   onClose: () => void;
   onChanged: () => void;
   onDeleted: () => void;
 }) {
   const { roomId, room, myMember } = useRoom();
-  // 보드가 바뀌면(표시 수, 단계, 마감 처리 여부) 상세도 다시 불러온다
+  // 보드가 바뀌면(표시 수, 단계, 마감 처리 여부, 기한) 상세도 다시 불러온다. 기한은 최종 투표 반대로 돌아올 때 늘어난다
   const detail = useApi(
-    `place:${roomId}:${item.placeId}:${item.agreeCount}:${item.nopeCount}:${item.abstainCount}:${item.stage}:${item.deadlineProcessedAt ?? ""}:${item.canConfirm}`,
+    `place:${roomId}:${item.placeId}:${item.agreeCount}:${item.nopeCount}:${item.abstainCount}:${item.stage}:${item.deadlineProcessedAt ?? ""}:${item.votingDeadlineAt ?? ""}:${item.canConfirm}`,
     () => api.place(roomId, item.placeId),
   );
   const comments = useApi(`place-comments:${roomId}:${item.placeId}`, () => api.placeComments(roomId, item.placeId), {
@@ -560,6 +649,18 @@ function PlacePanel({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const { confirm, dialog } = useConfirm();
+  const panelRef = useRef<HTMLElement>(null);
+  const scrolledAfterLoad = useRef(false);
+  const detailLoaded = detail.data !== undefined;
+
+  // 휴대폰에서는 패널이 칸반 아래에 열려 화면 밖에 있다. 카드를 눌렀는데 아무 일 없는 것처럼 보이지 않게 패널로 내려 준다.
+  // 상세를 받기 전엔 패널이 짧아 끝까지 못 내려가므로 처음 받은 뒤 한 번만 더 맞춘다(표시가 바뀌어 다시 불러올 때는 움직이지 않는다)
+  useEffect(() => {
+    if (scrolledAfterLoad.current || !window.matchMedia("(max-width: 860px)").matches) return;
+    if (detailLoaded) scrolledAfterLoad.current = true;
+    const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    panelRef.current?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
+  }, [detailLoaded]);
 
   const d: PlaceDetailResponse | undefined = detail.data;
   const stage = d?.stage ?? item.stage;
@@ -593,16 +694,24 @@ function PlacePanel({
       // 기한 뒤에는 바꾼 뒤의 수로 다시 판정한다. 응답자가 최소 인원보다 적어지거나(예: 가고 싶어요 2·별로예요 0에서 지우기) 과반수가 깨지면 경고한다
       const after = d && deadlineProcessedAt ? postDeadlineConfirmation(wantCount - 1, isCancel ? nopeCount : nopeCount + 1, d.activeMemberCount) : null;
       const losesConfirmability = deadlineProcessedAt ? (after ? !after.canConfirm : true) : true;
-      const postDeadlineBody = after?.lacksResponders
-        ? `지금은 확정할 수 있는 곳이에요. ${isCancel ? "지우면" : "바꾸면"} 응답자가 ${after.minResponders}명보다 적어져서, 다시 최소 ${after.minResponders}명이 응답하고 응답자 과반수가 가고 싶어할 때까지 확정할 수 없어요.`
-        : "지금은 응답자 과반수가 가고 싶어해서 확정할 수 있는 곳이에요. 바꾸면 과반수가 깨져서 다시 과반수가 될 때까지 확정할 수 없어요.";
+      const activeMembers = d?.activeMemberCount ?? memberCount;
+      const postDeadlineBody =
+        activeMembers === 1
+          ? `지금은 확정할 수 있는 곳이에요. ${isCancel ? "지우면" : "바꾸면"} 다시 '가고 싶어요'를 누를 때까지 확정할 수 없어요.`
+          : activeMembers === 2
+            ? `지금은 두 명 모두 가고 싶어해서 확정할 수 있는 곳이에요. ${isCancel ? "지우면" : "바꾸면"} 다시 두 명 모두 '가고 싶어요'를 누를 때까지 확정할 수 없어요.`
+            : after?.lacksResponders
+              ? `지금은 확정할 수 있는 곳이에요. ${isCancel ? "지우면" : "바꾸면"} 응답자가 ${after.minResponders}명보다 적어져서, 다시 최소 ${after.minResponders}명이 응답하고 응답자 과반수가 가고 싶어할 때까지 확정할 수 없어요.`
+              : `지금은 응답자 과반수가 가고 싶어해서 확정할 수 있는 곳이에요. ${isCancel ? "지우면" : "바꾸면"} 과반수가 깨져서 다시 과반수가 될 때까지 확정할 수 없어요.`;
+      const preDeadlineBody =
+        activeMembers === 1
+          ? `지금은 확정할 수 있는 곳이에요. ${isCancel ? "지우면" : "바꾸면"} 다시 '가고 싶어요'를 누를 때까지 확정할 수 없어요.`
+          : `지금은 모두 가고 싶어하는 곳이에요. ${isCancel ? "지우면" : "바꾸면"} '다 같이 가고 싶어요'에서 빠지고, 다시 모두 누를 때까지 확정할 수 없어요.`;
       if (
         losesConfirmability &&
         !(await confirm({
           title: isCancel ? "'가고 싶어요'를 지울까요?" : "'별로예요'로 바꿀까요?",
-          body: deadlineProcessedAt
-            ? postDeadlineBody
-            : "지금은 모두 가고 싶어하는 곳이에요. 바꾸면 '다 같이 가고 싶어요'에서 빠지고, 다시 모두 누를 때까지 확정할 수 없어요.",
+          body: deadlineProcessedAt ? postDeadlineBody : preDeadlineBody,
           confirmLabel: isCancel ? "지우기" : "바꾸기",
         }))
       ) {
@@ -623,13 +732,15 @@ function PlacePanel({
   const commentList = comments.data?.comments ?? [];
 
   return (
-    <aside className="panel" aria-label="장소 자세히 보기">
+    <aside ref={panelRef} className="panel" aria-label="장소 자세히 보기">
       <div className="p-top">
         <div className="row" style={{ gap: 6 }}>
           <span className={confirmed ? "tag ok" : "tag"}>{stageTitle}</span>
           {/* 카드와 같은 규칙: 기한 꼬리표는 PLANNING에서 아직 확정 안 된 후보에만 (editable) */}
           {editable && deadlineProcessedAt && (
-            <span className={canConfirm ? "tag ok" : "tag n"}>{canConfirm ? "과반수 확정 가능" : "미응답 마감"}</span>
+            <span className={canConfirm ? "tag ok" : "tag n"}>
+              {canConfirm ? postDeadlineConfirmTag(d?.activeMemberCount ?? memberCount, stage) : "기한 지남"}
+            </span>
           )}
           {editable && !deadlineProcessedAt && votingDeadlineAt && <DeadlineTag deadline={votingDeadlineAt} />}
         </div>
@@ -680,7 +791,9 @@ function PlacePanel({
             <span>
               {deadlineProcessedAt && stage !== "FULL"
                 ? "응답자 과반수가 가고 싶어해요. 확정하면 일정에 넣을 수 있어요"
-                : "모두 가고 싶어해요. 확정하면 일정에 넣을 수 있어요"}
+                : (d?.activeMemberCount ?? memberCount) === 1
+                  ? "'가고 싶어요'를 눌렀어요. 확정하면 일정에 넣을 수 있어요"
+                  : "모두 가고 싶어해요. 확정하면 일정에 넣을 수 있어요"}
             </span>
             <button
               type="button"
