@@ -163,4 +163,21 @@ public class AgendaController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success("AGENDA_ROUND_OPENED", "다음 회차 투표를 열었습니다.", response));
     }
+
+    /** V-10 미투표자를 뺀 만장일치로 확정 */
+    @Operation(
+            summary = "지금 표로 확정",
+            description =
+                    "자격자 과반이 투표했고 그 표가 모두 같으면, 미투표자를 기다리지 않고 그 선지로 확정한다. "
+                            + "투표 중이거나 미결로 끝난 최신 회차의 설문 안건·자유 안건에 쓸 수 있다. "
+                            + "확정할 수 있는 선지는 V-01·V-02의 acceptableOptionId로 알 수 있다.")
+    @PostMapping("/{agendaId}/accept")
+    public ResponseEntity<ApiResponse<AgendaDetailResponse>> acceptMajority(
+            @PathVariable Long roomId,
+            @PathVariable Long agendaId,
+            @AuthenticationPrincipal LoginUser loginUser) {
+        AgendaDetailResponse response =
+                agendaService.acceptMajority(roomId, agendaId, loginUser.userId());
+        return ResponseEntity.ok(ApiResponse.success("AGENDA_ACCEPTED", "이 결과로 확정했습니다.", response));
+    }
 }

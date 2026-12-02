@@ -44,7 +44,7 @@ loki.write "cloud" {
 // ── 1. 앱 지표 ───────────────────────────────────────────────────────────
 
 // 같은 compose 네트워크 안이라 서비스 이름으로 닿는다. 9090은 서버 밖으로 열려 있지 않다.
-// 60초 간격: 무료 플랜 한도와 수집기 메모리를 아낀다.
+// 60초 간격: 무료 플랜 한도와 수집기 메모리를 아낀다. SCRAPE_INTERVAL로 바꿀 수 있다 (로컬 부하 테스트는 짧게 잡는다)
 prometheus.scrape "backend" {
 	targets = [{
 		__address__ = "backend:9090",
@@ -52,7 +52,7 @@ prometheus.scrape "backend" {
 	}]
 	job_name        = "backend"
 	metrics_path    = "/actuator/prometheus"
-	scrape_interval = "60s"
+	scrape_interval = coalesce(sys.env("SCRAPE_INTERVAL"), "60s")
 	forward_to      = [prometheus.remote_write.cloud.receiver]
 }
 
@@ -69,7 +69,7 @@ prometheus.exporter.unix "host" {
 // job 라벨은 exporter가 정한 "integrations/unix"로 붙는다
 prometheus.scrape "host" {
 	targets         = prometheus.exporter.unix.host.targets
-	scrape_interval = "60s"
+	scrape_interval = coalesce(sys.env("SCRAPE_INTERVAL"), "60s")
 	forward_to      = [prometheus.relabel.host.receiver]
 }
 

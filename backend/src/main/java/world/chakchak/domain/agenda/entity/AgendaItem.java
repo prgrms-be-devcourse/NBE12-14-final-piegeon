@@ -271,6 +271,47 @@ public class AgendaItem extends BaseEntity {
     }
 
     /**
+     * 미투표자를 빼면 만장일치인 선지를 고른다. 멤버가 이 선지로 확정할지({@link #resolveByMajority}), 다음 회차를 열지(V-04) 고를 수 있다.
+     * 고를 수 없으면 비어 있다.
+     *
+     * <ul>
+     *   <li>설문 안건과 자유 안건만 대상이다. 최종 확정은 반대 즉시 반려·미투표 시 PLANNING 복귀 규칙을 따른다.
+     *   <li>표 수가 자격자(total_voter)의 과반이어야 한다. 자격자 4명이면 3표 이상이다.
+     *   <li>들어온 표가 모두 같은 선지여야 한다.
+     * </ul>
+     *
+     * <p>투표 중(VOTING)이든 미결(EXPIRED)이든 본다. 이 회차가 가장 최근 회차인지, 지금 확정할 수 있는 방 상태인지는 service가 확인한다.
+     *
+     * @param votes 이 안건에 들어온 표. 미결 회차에 남은 나간 멤버의 표는 service가 미리 뺀다
+     */
+    public Optional<AgendaOption> majorityAgreedOption(List<Vote> votes) {
+        if (status == AgendaStatus.RESOLVED || !subject.isReopenable() || votes.isEmpty()) {
+            return Optional.empty();
+        }
+        if (votes.size() * 2L <= totalVoter) {
+            return Optional.empty();
+        }
+        AgendaOption first = votes.getFirst().getAgendaOption();
+        boolean agreed = votes.stream().allMatch(v -> v.isFor(first));
+        return agreed ? Optional.of(first) : Optional.empty();
+    }
+
+    /**
+     * 미투표자를 빼면 만장일치인 선지로 확정한다. 투표 중이면 마감을 기다리지 않고, 미결로 끝난 회차도 다음 회차가 열리기 전이면 확정할 수 있다.
+     *
+     * <p>확정해도 되는지는 {@link #majorityAgreedOption}으로 먼저 확인한다.
+     */
+    public void resolveByMajority(AgendaOption option, LocalDateTime now) {
+        if (status == AgendaStatus.RESOLVED) {
+            throw new BusinessException(AgendaErrorCode.AGENDA_CLOSED);
+        }
+        if (!subject.isReopenable()) {
+            throw new BusinessException(AgendaErrorCode.AGENDA_NOT_ACCEPTABLE);
+        }
+        markResolved(option, now);
+    }
+
+    /**
      * D-DAY 최종 집계로 정할 선지를 고른다. 정할 수 없으면 비어 있고, 그 항목은 미결로 끝난다.
      *
      * <ul>

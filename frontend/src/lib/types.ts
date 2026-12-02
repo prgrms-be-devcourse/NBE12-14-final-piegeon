@@ -171,6 +171,8 @@ export interface AgendaListItem {
   eligible: boolean;
   myOptionId: number | null;
   resolvedOption: OptionRef | null;
+  // 미투표자를 빼면 만장일치라 지금 이 선지로 확정할 수 있으면 그 선지 id (V-10)
+  acceptableOptionId: number | null;
 }
 
 export interface CreateAgendaRequest {
@@ -202,6 +204,8 @@ export interface AgendaDetailResponse {
   votedCount: number;
   eligible: boolean;
   myOptionId: number | null;
+  // 미투표자를 빼면 만장일치라 지금 이 선지로 확정할 수 있으면 그 선지 id (V-10)
+  acceptableOptionId: number | null;
   options: AgendaOptionResult[];
 }
 

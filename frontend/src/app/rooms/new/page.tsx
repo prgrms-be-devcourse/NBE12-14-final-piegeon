@@ -6,10 +6,10 @@ import { AuthShell } from "@/components/AuthShell";
 import Link from "next/link";
 import { TopBar } from "@/components/TopBar";
 import { PHOTOS } from "@/lib/photos";
-import { Notice } from "@/components/ui";
+import { Loading, Notice } from "@/components/ui";
 import { ApiError, api, errorMessage } from "@/lib/api";
 import { addDays, todayKst, tripDays, tripLength } from "@/lib/format";
-import { useLoginRedirect } from "@/lib/hooks";
+import { useLoginRedirect, useMe } from "@/lib/hooks";
 import { useConfirm } from "@/components/ConfirmDialog";
 import type { RoomType } from "@/lib/types";
 
@@ -200,6 +200,34 @@ export default function NewRoomPage() {
   const [busy, setBusy] = useState(false);
 
   const days = useMemo(() => (endDate >= startDate ? tripDays(startDate, endDate) : 0), [startDate, endDate]);
+  // 들어오자마자 로그인을 확인한다. 로그인이 안 됐으면(401) useApi가 /login?next=/rooms/new로 보낸다
+  const me = useMe();
+
+  // 로그인 확인 전에는 방 종류 카드나 로그인한 상단 바를 먼저 보여 주지 않는다
+  if (me.loading) {
+    return (
+      <main className="page">
+        <Loading label="로그인을 확인하는 중이에요" />
+      </main>
+    );
+  }
+  if (me.error) {
+    return (
+      <main className="page stack" style={{ gap: 12, maxWidth: 480, margin: "0 auto", paddingTop: 80 }}>
+        <Notice kind="err">로그인 정보를 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요.</Notice>
+        <div className="row">
+          <button type="button" className="btn btn-accent btn-sm" onClick={() => void me.reload()}>
+            다시 시도
+          </button>
+          <Link href="/rooms" className="btn btn-line btn-sm">
+            내 여행으로 돌아가기
+          </Link>
+        </div>
+      </main>
+    );
+  }
+  // 로그인 화면으로 가는 중
+  if (!me.data) return null;
 
   if (type === null) return <RoomTypePicker onPick={setType} />;
   const picked = ROOM_TYPES.find((t) => t.value === type)!;
@@ -221,6 +249,7 @@ export default function NewRoomPage() {
             ]
           : []),
         "수정 불가 안내: 방을 만든 뒤에는 방 이름, 여행지, 날짜, 방 종류를 변경할 수 없어요.",
+        "인원 제한 안내: 방 최대 인원은 10명까지예요."
       ],
       confirmLabel: "확인",
       cancelLabel: "취소",

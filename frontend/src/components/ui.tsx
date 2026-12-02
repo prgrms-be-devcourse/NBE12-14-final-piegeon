@@ -34,6 +34,15 @@ export function PlaneIcon({ size = 24, strokeWidth = 1.5 }: { size?: number; str
   );
 }
 
+/** 완료·일치 표시용 체크 아이콘. 크기는 놓인 곳의 CSS(.st-bd, .st-line, .help.ok)에서 맞춘다 */
+export function CheckIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3.5 8.5l3 3 6-6.5" />
+    </svg>
+  );
+}
+
 export function Notice({
   kind,
   children,

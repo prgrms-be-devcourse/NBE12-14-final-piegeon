@@ -7,6 +7,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
@@ -547,6 +548,123 @@ class AgendaItemTest {
                 agenda.expire();
 
                 assertThat(agenda.decidableOption(votes)).isEmpty();
+            }
+        }
+    }
+
+    @Nested
+    class MajorityAgreed {
+
+        private RoomMember member() {
+            return RoomMember.create(
+                    room(),
+                    User.create("member@example.com", "멤버", "hash"),
+                    Clock.fixed(NOW.atZone(SEOUL).toInstant(), SEOUL));
+        }
+
+        private AgendaOption budgetOption(AgendaItem agenda, long amount, long id) {
+            AgendaOption option = AgendaOption.budget(agenda, amount, (int) id, null);
+            ReflectionTestUtils.setField(option, "id", id);
+            return option;
+        }
+
+        private List<Vote> votes(AgendaItem agenda, AgendaOption... options) {
+            return Arrays.stream(options)
+                    .map(option -> Vote.create(agenda, option, member(), NOW))
+                    .toList();
+        }
+
+        @Nested
+        class Success {
+
+            @Test
+            @DisplayName("자격자 4명 중 3명이 같은 선지에 투표하고 1명이 투표하지 않으면 그 선지로 확정할 수 있다")
+            void picksOptionWhenMajorityAgreed() {
+                AgendaItem agenda = votingAgenda(AgendaSubject.BUDGET, 4);
+                AgendaOption low = budgetOption(agenda, 600_000L, 1L);
+
+                assertThat(agenda.majorityAgreedOption(votes(agenda, low, low, low)))
+                        .containsSame(low);
+            }
+
+            @Test
+            @DisplayName("미결로 끝난 자유 안건도 과반이 같은 선지면 확정할 수 있다")
+            void picksOptionOnExpiredCustomAgenda() {
+                AgendaItem agenda = votingAgenda(AgendaSubject.CUSTOM, 3);
+                AgendaOption first = optionOf(agenda);
+                List<Vote> votes = votes(agenda, first, first);
+                agenda.expire();
+
+                assertThat(agenda.majorityAgreedOption(votes)).containsSame(first);
+            }
+
+            @Test
+            @DisplayName("미결로 끝난 안건을 과반 선지로 확정하면 RESOLVED가 되고 결정 선지와 시각이 남는다")
+            void resolvesExpiredAgenda() {
+                AgendaItem agenda = expiredAgenda(AgendaSubject.STAY);
+                AgendaOption option = optionOf(agenda);
+
+                agenda.resolveByMajority(option, NOW.plusDays(5));
+
+                assertThat(agenda.getStatus()).isEqualTo(AgendaStatus.RESOLVED);
+                assertThat(agenda.getResolvedOptionId()).isEqualTo(OPTION_ID);
+                assertThat(agenda.getResolvedAt()).isEqualTo(NOW.plusDays(5));
+            }
+        }
+
+        @Nested
+        class Failure {
+
+            @Test
+            @DisplayName("표 수가 자격자의 절반 이하면 모두 같은 선지여도 확정할 수 없다")
+            void rejectsWithoutMajority() {
+                AgendaItem agenda = votingAgenda(AgendaSubject.BUDGET, 4);
+                AgendaOption low = budgetOption(agenda, 600_000L, 1L);
+
+                assertThat(agenda.majorityAgreedOption(votes(agenda, low, low))).isEmpty();
+            }
+
+            @Test
+            @DisplayName("과반이 투표했어도 표가 갈리면 확정할 수 없다")
+            void rejectsSplitVotes() {
+                AgendaItem agenda = votingAgenda(AgendaSubject.BUDGET, 4);
+                AgendaOption low = budgetOption(agenda, 600_000L, 1L);
+                AgendaOption high = budgetOption(agenda, 1_000_000L, 2L);
+
+                assertThat(agenda.majorityAgreedOption(votes(agenda, low, low, high))).isEmpty();
+            }
+
+            @Test
+            @DisplayName("표가 없으면 확정할 수 없다")
+            void rejectsNoVotes() {
+                AgendaItem agenda = votingAgenda(AgendaSubject.BUDGET, 1);
+
+                assertThat(agenda.majorityAgreedOption(List.of())).isEmpty();
+            }
+
+            @Test
+            @DisplayName("최종 확정 안건은 과반이 동의해도 이 방식으로 확정할 수 없다")
+            void rejectsFinalPlan() {
+                AgendaItem agenda = votingAgenda(AgendaSubject.FINAL_PLAN, 3);
+                AgendaOption agree = optionOf(agenda);
+
+                assertThat(agenda.majorityAgreedOption(votes(agenda, agree, agree))).isEmpty();
+                assertErrorCode(
+                        () -> agenda.resolveByMajority(agree, NOW),
+                        AgendaErrorCode.AGENDA_NOT_ACCEPTABLE);
+            }
+
+            @Test
+            @DisplayName("이미 결정된 안건은 다시 확정할 수 없다")
+            void rejectsResolvedAgenda() {
+                AgendaItem agenda = votingAgenda(AgendaSubject.BUDGET, 3);
+                AgendaOption option = optionOf(agenda);
+                List<Vote> votes = votes(agenda, option, option);
+                agenda.resolve(option, NOW);
+
+                assertThat(agenda.majorityAgreedOption(votes)).isEmpty();
+                assertErrorCode(
+                        () -> agenda.resolveByMajority(option, NOW), AgendaErrorCode.AGENDA_CLOSED);
             }
         }
     }

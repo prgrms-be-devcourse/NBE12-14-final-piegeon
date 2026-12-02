@@ -140,6 +140,8 @@ export const api = {
     del<AgendaDetailResponse>(`${room(roomId)}/agendas/${agendaId}/options/${optionId}`),
   nextRound: (roomId: number | string, agendaId: number) =>
     post<AgendaDetailResponse>(`${room(roomId)}/agendas/${agendaId}/next-round`),
+  acceptAgenda: (roomId: number | string, agendaId: number) =>
+    post<AgendaDetailResponse>(`${room(roomId)}/agendas/${agendaId}/accept`),
   openFinalReview: (roomId: number | string) =>
     post<AgendaDetailResponse>(`${room(roomId)}/final-review`),
 
