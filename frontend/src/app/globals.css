@@ -356,6 +356,7 @@ textarea.in { height: auto; padding: 12px 16px; resize: vertical; line-height: 1
 .pcard .meta { font-size: 13px; color: var(--ink-2); }
 .pcard .who { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
 .pcard .stamp { position: absolute; top: 10px; right: 10px; width: 36px; height: 36px; font-size: 13px; }
+.pcard .tag { height: 24px; padding: 0 10px; font-size: 12px; }
 
 /*
  * 여행 티켓. 사진 대신 비행기 표 윤곽으로 여행을 그린다.
@@ -514,10 +515,10 @@ textarea.memo-input { min-height: 4.5em; max-height: 16em; }
 .placeitem .place-del-hint { align-self: flex-end; margin-top: -6px; }
 
 /* 장소 자세히 보기의 멤버 표시. 위에 종류별 사람 수, 아래에 종류마다 이름을 모은다. 회색 바탕 없이 선과 글자색으로만 나눈다 */
-.react-sum { margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); }
-.react-n { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; min-width: 0; }
+.react-sum { margin: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); }
+.react-n { display: flex; flex-direction: column; gap: 2px; padding: 12px 10px; min-width: 0; }
 .react-n + .react-n { border-left: 1px solid var(--line); }
-.react-n dt { font-size: 13px; color: var(--ink-2); }
+.react-n dt { font-size: 12px; color: var(--ink-2); white-space: nowrap; }
 .react-n dd { margin: 0; font-size: 22px; line-height: 1.2; font-variant-numeric: tabular-nums; color: var(--ink); }
 .react-n.want dd { color: var(--accent); }
 .react-n.zero dd { color: var(--ink-2); }
