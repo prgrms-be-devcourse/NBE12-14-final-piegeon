@@ -62,7 +62,15 @@ export default function RoomLayout({ children }: { children: React.ReactNode }) 
       </main>
     );
   }
-  if (!value) return <Loading />;
+  // 방 정보가 오기 전에는 메뉴를 그릴 수 없어서, 본문 자리(.app .main)만 잡고 제목까지 빈 틀로 그린다
+  if (!value)
+    return (
+      <div className="app">
+        <main className="main">
+          <Loading withTitle />
+        </main>
+      </div>
+    );
 
   const r = value.room;
   const base = `/rooms/${roomId}`;
