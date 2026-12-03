@@ -26,6 +26,7 @@ import world.chakchak.domain.changelog.event.RoomEvent;
 import world.chakchak.domain.memo.dto.MemoBoardResponse;
 import world.chakchak.domain.memo.dto.MemoCategoryResponse;
 import world.chakchak.domain.memo.dto.MemoResponse;
+import world.chakchak.domain.memo.dto.MemoVersionConflictData;
 import world.chakchak.domain.memo.errorcode.MemoErrorCode;
 import world.chakchak.domain.memo.service.MemoBoardService;
 import world.chakchak.domain.room.entity.Room;
@@ -275,7 +276,7 @@ class MemoBoardServiceTest {
                                 roomId(jiyoung), categoryId, userId(jiyoung), " 챙길 것 ");
                 MemoResponse updated =
                         memoBoardService.updateMemo(
-                                roomId(jiyoung), memoId, userId(jiyoung), "여권과 충전기");
+                                roomId(jiyoung), memoId, userId(jiyoung), "여권과 충전기", 0);
 
                 assertThat(renamed.name()).isEqualTo("챙길 것");
                 assertThat(renamed.createdBy().name()).isEqualTo("민수");
@@ -292,6 +293,35 @@ class MemoBoardServiceTest {
                                         + categoryId
                                         + ":UPDATE:준비물 → 챙길 것: 메모 카테고리 이름이 바뀌었어요",
                                 "MEMO:" + memoId + ":UPDATE:챙길 것: 메모가 수정됐어요");
+            }
+
+            @Test
+            @DisplayName("본 버전이 지금 버전과 같으면 고칠 수 있고, 고칠 때마다 버전이 1 오른다")
+            void updatesWithSameVersion() {
+                RoomMember minsu = saveMember(saveRoom(RoomType.FREE), "민수");
+                long categoryId = addCategory(minsu, "준비물").categoryId();
+                MemoResponse added = addMemo(minsu, categoryId, "여권");
+
+                MemoResponse first =
+                        memoBoardService.updateMemo(
+                                roomId(minsu),
+                                added.memoId(),
+                                userId(minsu),
+                                "여권과 충전기",
+                                added.version());
+                MemoResponse second =
+                        memoBoardService.updateMemo(
+                                roomId(minsu),
+                                added.memoId(),
+                                userId(minsu),
+                                "여권, 충전기, 우산",
+                                first.version());
+
+                assertThat(added.version()).isZero();
+                assertThat(first.version()).isEqualTo(1);
+                assertThat(second.version()).isEqualTo(2);
+                assertThat(getBoard(minsu).categories().getFirst().memos().getFirst().version())
+                        .isEqualTo(2);
             }
         }
 
@@ -314,11 +344,73 @@ class MemoBoardServiceTest {
                 assertError(
                         () ->
                                 memoBoardService.updateMemo(
-                                        roomId(minsu), otherMemo, userId(minsu), "바꿈"),
+                                        roomId(minsu), otherMemo, userId(minsu), "바꿈", 0),
                         MemoErrorCode.MEMO_NOT_FOUND);
                 MemoCategoryResponse untouched = getBoard(other).categories().getFirst();
                 assertThat(untouched.name()).isEqualTo("다른 방");
                 assertThat(untouched.memos().getFirst().content()).isEqualTo("다른 메모");
+            }
+
+            @Test
+            @DisplayName("고치기 시작한 뒤 다른 멤버가 먼저 고쳤으면 MEMO_VERSION_CONFLICT와 지금 버전을 주고 앞사람 글은 그대로다")
+            void rejectsStaleVersion() {
+                RoomMember minsu = saveMember(saveRoom(RoomType.FREE), "민수");
+                RoomMember jiyoung = saveMember(minsu.getRoom(), "지영");
+                long categoryId = addCategory(minsu, "준비물").categoryId();
+                MemoResponse seen = addMemo(minsu, categoryId, "여권");
+                // 둘 다 버전 0을 보고 고치기 시작했는데 지영이 먼저 저장했다
+                memoBoardService.updateMemo(
+                        roomId(jiyoung), seen.memoId(), userId(jiyoung), "여권과 충전기", seen.version());
+
+                assertThatThrownBy(() ->
+                                memoBoardService.updateMemo(
+                                        roomId(minsu),
+                                        seen.memoId(),
+                                        userId(minsu),
+                                        "여권과 우산",
+                                        seen.version()))
+                        .isInstanceOfSatisfying(
+                                BusinessException.class,
+                                e -> {
+                                    assertThat(e.getErrorCode())
+                                            .isEqualTo(MemoErrorCode.MEMO_VERSION_CONFLICT);
+                                    assertThat(e.getData())
+                                            .isEqualTo(
+                                                    new MemoVersionConflictData(seen.memoId(), 1));
+                                });
+                MemoResponse onBoard = getBoard(minsu).categories().getFirst().memos().getFirst();
+                assertThat(onBoard.content()).isEqualTo("여권과 충전기");
+                assertThat(onBoard.version()).isEqualTo(1);
+                assertThat(memoLogs(minsu.getRoom()))
+                        .filteredOn(log -> log.contains(":UPDATE:"))
+                        .hasSize(1);
+            }
+
+            @Test
+            @DisplayName("두 멤버가 같은 버전을 보고 동시에 고치면 한 명만 저장되고 다른 한 명은 MEMO_VERSION_CONFLICT다")
+            void allowsOnlyOneOfConcurrentUpdates() throws Exception {
+                RoomMember minsu = saveMember(saveRoom(RoomType.FREE), "민수");
+                RoomMember jiyoung = saveMember(minsu.getRoom(), "지영");
+                long categoryId = addCategory(minsu, "준비물").categoryId();
+                MemoResponse seen = addMemo(minsu, categoryId, "여권");
+
+                List<Object> results =
+                        runTogether(
+                                () -> updateOrError(minsu, seen, "여권과 우산"),
+                                () -> updateOrError(jiyoung, seen, "여권과 충전기"));
+
+                assertThat(results)
+                        .filteredOn(MemoErrorCode.MEMO_VERSION_CONFLICT::equals)
+                        .hasSize(1);
+                MemoResponse saved =
+                        results.stream()
+                                .filter(MemoResponse.class::isInstance)
+                                .map(MemoResponse.class::cast)
+                                .findFirst()
+                                .orElseThrow();
+                MemoResponse onBoard = getBoard(minsu).categories().getFirst().memos().getFirst();
+                assertThat(onBoard.content()).isEqualTo(saved.content());
+                assertThat(onBoard.version()).isEqualTo(1);
             }
 
             @Test
@@ -336,7 +428,7 @@ class MemoBoardServiceTest {
                 assertError(
                         () ->
                                 memoBoardService.updateMemo(
-                                        roomId(minsu), memoId, userId(minsu), "　"),
+                                        roomId(minsu), memoId, userId(minsu), "　", 0),
                         CommonErrorCode.INVALID_INPUT);
                 assertThat(memoLogs(minsu.getRoom())).hasSize(2);
             }
@@ -353,10 +445,12 @@ class MemoBoardServiceTest {
                         memoBoardService.renameCategory(
                                 roomId(minsu), categoryId, userId(minsu), " 준비물 ");
                 MemoResponse updated =
-                        memoBoardService.updateMemo(roomId(minsu), memoId, userId(minsu), "여권 ");
+                        memoBoardService.updateMemo(roomId(minsu), memoId, userId(minsu), "여권 ", 0);
 
                 assertThat(renamed.name()).isEqualTo("준비물");
                 assertThat(updated.content()).isEqualTo("여권");
+                // 바뀐 것이 없으니 버전도 그대로다. 같은 메모를 고치던 다른 멤버가 쓸데없이 충돌을 맞지 않는다
+                assertThat(updated.version()).isZero();
                 assertThat(memoLogs(minsu.getRoom())).hasSize(2);
                 assertThat(activityEvents(minsu.getRoom())).hasSize((int) eventsBefore);
             }
@@ -476,6 +570,16 @@ class MemoBoardServiceTest {
             return results;
         } finally {
             pool.shutdownNow();
+        }
+    }
+
+    // 메모를 고친다. 성공하면 응답, 실패하면 에러 코드를 돌려준다
+    private Object updateOrError(RoomMember member, MemoResponse seen, String content) {
+        try {
+            return memoBoardService.updateMemo(
+                    roomId(member), seen.memoId(), userId(member), content, seen.version());
+        } catch (BusinessException e) {
+            return e.getErrorCode();
         }
     }
 

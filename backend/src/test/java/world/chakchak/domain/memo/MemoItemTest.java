@@ -69,6 +69,21 @@ class MemoItemTest {
 
                 assertThat(item.getContent()).isEqualTo("여권과 충전기");
             }
+
+            @Test
+            @DisplayName("새 메모의 버전은 0이고, 내용이 실제로 바뀔 때만 버전이 1 오른다")
+            void increasesVersionOnlyWhenChanged() {
+                MemoItem item = MemoItem.create(null, "여권", 1000, null);
+                assertThat(item.getVersion()).isZero();
+
+                assertThat(item.changeContent("여권 ")).isFalse();
+                assertThat(item.getVersion()).isZero();
+
+                assertThat(item.changeContent("여권과 충전기")).isTrue();
+                assertThat(item.getVersion()).isEqualTo(1);
+                assertThat(item.isSameVersion(1)).isTrue();
+                assertThat(item.isSameVersion(0)).isFalse();
+            }
         }
 
         @Nested
@@ -84,6 +99,7 @@ class MemoItemTest {
                 assertThatThrownBy(() -> item.changeContent("가".repeat(501)))
                         .isInstanceOf(BusinessException.class);
                 assertThat(item.getContent()).isEqualTo("여권");
+                assertThat(item.getVersion()).isZero();
             }
         }
     }
