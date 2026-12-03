@@ -5,7 +5,7 @@ import { useConfirm } from "@/components/ConfirmDialog";
 import { useRoom } from "@/components/room";
 import { Avatar, Faces, Notice } from "@/components/ui";
 import { ApiError, api, errorMessage } from "@/lib/api";
-import { addDays, dateTimeLabel, feedTime, nowKst, remaining } from "@/lib/format";
+import { addDays, dateTimeLabel, feedTime, nowKst, remaining, withObject } from "@/lib/format";
 import { requestRefresh, roomTopics, topics, useApi } from "@/lib/hooks";
 import type { AgendaDetailResponse, AgendaListItem, CommentResponse } from "@/lib/types";
 
@@ -19,6 +19,12 @@ function nextRoundDeadline(startDate: string): string {
   const candidate = `${addDays(now.slice(0, 10), NEXT_ROUND_VOTING_DAYS)}T${now.slice(11)}`;
   const departure = `${startDate}T00:00:00`;
   return candidate < departure ? candidate : departure;
+}
+
+/** 선지 이름 뒤에 을/를을 붙인다. "전문 숙박시설(호텔·리조트)"처럼 괄호로 끝나면 괄호 앞 낱말의 받침을 본다 */
+function labelWithObject(label: string): string {
+  const head = label.replace(/\s*\([^)]*\)$/, "") || label;
+  return label + withObject(head).slice(head.length);
 }
 
 /**
@@ -53,9 +59,12 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
   // 마감이 출발일 0시로 줄어든 안건은 마감 때 미결로 끝나지 않고 출발일 0시 최종 집계로 정해진다
   const endsAtDeparture = item.deadlineAt.startsWith(`${room.startDate}T00:00`);
 
-  // 확인창이 떠 있는 동안 다른 멤버의 표로 안건이 끝나면 물어보던 일이 의미 없어져 닫는다
+  // 확인창이나 반대 이유 칸이 열려 있는 동안 다른 멤버의 표로 안건이 끝나면 물어보던 일이 의미 없어져 닫는다
   useEffect(() => {
-    if (a?.status && a.status !== "VOTING") cancel();
+    if (a?.status && a.status !== "VOTING") {
+      cancel();
+      setRejectOpen(false);
+    }
   }, [a?.status, cancel]);
 
   async function run(action: () => Promise<AgendaDetailResponse | void>) {
@@ -141,12 +150,16 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
   }
 
   async function accept(label: string) {
+    // 투표 중에 다음 회차를 열면 지금 표가 사라지므로, 기다리는 방법은 투표 중이면 마감까지 두기, 마감 뒤면 다음 회차 열기다
+    const voting = (a?.status ?? item.status) === "VOTING";
     const ok = await confirm({
-      title: `${label}(으)로 정할까요?`,
+      title: `${label}, 이걸로 정할까요?`,
       body: "투표한 사람이 모두 같은 걸 골랐어요. 아직 투표하지 않은 멤버를 기다리지 않고 지금 정해요",
       notes: [
         `${a ? a.votedCount : item.votedCount}/${item.totalVoter}명이 투표했어요`,
-        "정해진 뒤에는 표를 바꿀 수 없어요. 더 기다리려면 다음 회차를 열어 계속 골라요",
+        voting
+          ? "정해진 뒤에는 표를 바꿀 수 없어요. 더 기다리려면 취소하고 마감까지 기다려요"
+          : "정해진 뒤에는 표를 바꿀 수 없어요. 다시 고르려면 취소하고 다음 회차를 열어요",
       ],
       confirmLabel: "이걸로 정하기",
     });
@@ -163,6 +176,8 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
       ? [...a.options].sort((x, y) => Number(x.value) - Number(y.value))
       : a.options
     : [];
+  // 투표 중에 "다음 회차로 넘기기"를 보여 주는지. 아래 버튼과 같은 조건이다
+  const canReopenNow = item.status === "VOTING" && !isFinal && roomAllowsReopen;
   // 설문 답이 하나뿐이라 투표 없이 바로 정해진 안건
   const bySurvey = item.status === "RESOLVED" && a !== undefined && a.options.every((o) => o.voteCount === 0);
 
@@ -179,19 +194,38 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
           </span>
         )}
         {item.status === "RESOLVED" && <span className="tag ok">정해졌어요: {item.resolvedOption?.label}</span>}
-        {item.status === "EXPIRED" && <span className="tag n">마감됐는데 못 정했어요</span>}
+        {item.status === "EXPIRED" && <span className="tag n">못 정하고 끝났어요</span>}
       </div>
+      {/* 투표 자격은 없어도 과반 결과로 정하기와 다음 회차 열기는 활동 멤버 누구나 할 수 있어(V-10, V-04) 보이는 버튼과 맞춰 알린다 */}
+      {item.status === "VOTING" && !item.eligible && (
+        <p className="small" style={{ color: "var(--accent)", margin: 0 }}>
+          {isFinal
+            ? // 최종 확정에는 다음 회차가 없다. 반대 1표면 일정 짜기로 돌아가고 다음 최종 투표는 새로 열린다
+              "늦게 들어와서 이번 최종 확정 투표에는 참여할 수 없어요. 친구들이 정하면 확정된 계획을 볼 수 있어요"
+            : "늦게 들어와서 이번 회차 투표는 못 해요. "}
+          {isFinal
+            ? null
+            : acceptable && !reopened && canReopenNow
+            ? "친구들이 고른 결과로 정하거나 다음 회차를 열 수는 있어요"
+            : acceptable && !reopened
+              ? "친구들이 고른 결과로 정할 수는 있어요"
+              : canReopenNow
+                ? "다음 회차를 열면 그때부터 함께 골라요"
+                : "다음 회차부터 함께 골라요"}
+        </p>
+      )}
       {item.status === "VOTING" && (
         <p className="small muted">
           {dateTimeLabel(item.deadlineAt)}까지{" "}
           {isFinal
             ? "모두 동의하면 바로 확정되고, 장소와 일정을 고칠 수 없어요. 한 명이라도 반대하면 투표가 바로 끝나요"
-            : "모두 같은 걸 고르면 마지막 표가 들어오는 순간 정해지고, 그 뒤에는 바꿀 수 없어요. 과반이 같은 걸 고르면 남은 사람을 기다리지 않고 정할 수도 있어요"}
+            : item.totalVoter >= 3
+              ? "모두 같은 걸 고르면 마지막 표가 들어오는 순간 정해지고, 그 뒤에는 바꿀 수 없어요. 과반이 같은 걸 고르면 남은 사람을 기다리지 않고 정할 수도 있어요"
+              : "모두 같은 걸 고르면 마지막 표가 들어오는 순간 정해지고, 그 뒤에는 바꿀 수 없어요"}
           {isSurveySubject &&
             (endsAtDeparture
               ? ". 출발일 0시까지 못 정하면 가장 많이 고른 걸로 정해지고, 동점이거나 표가 없으면 방이 닫혀요"
               : ". 마감까지 못 정하면 다음 회차를 열어 다시 골라요")}
-          {!item.eligible && ". 안건이 열린 뒤에 들어와서 이번 투표에는 참여할 수 없어요"}
         </p>
       )}
 
@@ -203,6 +237,8 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
           {options.map((o) => {
             const mine = a.myOptionId === o.optionId;
             const ownOption = o.proposedBy && myMember && o.proposedBy.memberId === myMember.memberId;
+            // 다른 사람이 고른 선지는 지우면 그 사람 표가 몰래 사라져 서버가 막는다. 미리 끄고 이유를 보여 준다
+            const othersVotes = o.voteCount - (mine ? 1 : 0);
             return (
               <div key={o.optionId} style={{ position: "relative", display: "flex" }}>
                 <button
@@ -228,6 +264,7 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
                           ? "아직 아무도 안 골랐어요"
                           : "고른 사람이 없어요"}
                     {o.proposedBy && `, ${o.proposedBy.name}님이 추가`}
+                    {ownOption && othersVotes > 0 && room.status === "SURVEYING" && a.status === "VOTING" && ". 다른 사람이 골라서 지울 수 없어요"}
                   </span>
                 </button>
                 {ownOption && room.status === "SURVEYING" && a.status === "VOTING" && (
@@ -235,7 +272,7 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
                     type="button"
                     className="btn btn-ghost btn-sm"
                     style={{ position: "absolute", top: 6, right: 6 }}
-                    disabled={busy}
+                    disabled={busy || othersVotes > 0}
                     onClick={() => deleteOption(o.optionId, o.label, mine)}
                     aria-label={`${o.label} 선지 지우기`}
                   >
@@ -293,7 +330,8 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
         </form>
       )}
 
-      {a && item.subject === "BUDGET" && a.status === "VOTING" && room.status === "SURVEYING" && (
+      {/* 늦게 들어와 투표 자격이 없는 사람은 선지도 추가할 수 없다(서버가 막는다) */}
+      {a && item.subject === "BUDGET" && a.status === "VOTING" && a.eligible && room.status === "SURVEYING" && (
         <form
           className="row"
           onSubmit={(e) => {
@@ -339,16 +377,16 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
             aria-describedby={`accept-note-${item.agendaId}`}
             onClick={() => void accept(acceptable.label)}
           >
-            {acceptable.label}(으)로 정하기
+            이걸로 정하기
           </button>
           <span id={`accept-note-${item.agendaId}`} className="small muted">
-            투표한 사람은 모두 {acceptable.label}을(를) 골랐어요
+            투표한 사람은 모두 {labelWithObject(acceptable.label)} 골랐어요
           </span>
         </div>
       )}
 
       {/* 의견이 이미 갈렸을 때 기한까지 기다리지 않도록 투표 중에도 다음 회차로 넘길 수 있다 */}
-      {item.status === "VOTING" && !isFinal && roomAllowsReopen && (
+      {canReopenNow && (
         <div className="row">
           <button
             type="button"
@@ -365,32 +403,36 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
         </div>
       )}
 
-      {item.status === "EXPIRED" && !isFinal && (roomAllowsReopen || reopened) && (
+      {/* 이미 다음 회차가 열린 지난 회차는 다시 열 수 없으니 버튼 없이 사실만 알린다 */}
+      {item.status === "EXPIRED" && !isFinal && reopened && (
+        <p className="small muted" style={{ margin: 0 }}>
+          이번 회차는 못 정하고 끝났어요. 이미 {latestRound}회차 투표가 열렸어요
+        </p>
+      )}
+
+      {item.status === "EXPIRED" && !isFinal && roomAllowsReopen && !reopened && (
         <div className="row">
           <button
             type="button"
             className="btn btn-accent btn-sm"
-            disabled={busy || reopened}
+            disabled={busy}
             aria-describedby={`round-note-${item.agendaId}`}
             onClick={() => void openNextRound()}
           >
             다음 회차 투표 열기
           </button>
           <span id={`round-note-${item.agendaId}`} className="small muted">
-            {reopened
-              ? `이 회차는 의견이 갈려서 못 정했어요. 이미 ${latestRound}회차 투표가 열렸어요`
-              : acceptable
-                ? "투표하지 않은 멤버가 있어 마감됐어요. 위 결과로 정하거나 다시 골라 봐요"
-                : isCustom
-                ? // 자유 안건은 최종 투표를 열어 끝났을 수도 있어 이유를 말하지 않는다
-                  "이번에는 못 정하고 끝났어요. 다시 골라 봐요"
-                : "이번에는 의견이 갈려서 못 정했어요. 다시 골라 봐요"}
+            {acceptable
+              ? "투표하지 않은 멤버가 있어 마감됐어요. 위 결과로 정하거나 다시 골라 봐요"
+              : // 표가 없었거나 기한 전에 넘겼을 수도 있어 이유를 말하지 않는다
+                "이번에는 못 정하고 끝났어요. 다시 골라 봐요"}
           </span>
         </div>
       )}
 
       {error && <Notice kind="err">{error}</Notice>}
-      <AgendaComments agendaId={item.agendaId} closed={item.status !== "VOTING"} />
+      {/* 반대 이유 칸이 열려 있으면 이유를 일반 의견 칸에 잘못 적지 않게 의견 입력을 숨긴다 */}
+      <AgendaComments agendaId={item.agendaId} closed={item.status !== "VOTING"} hideInput={rejectOpen} />
       {dialog}
     </section>
   );
@@ -445,8 +487,11 @@ function PendingVoters({ agenda }: { agenda: AgendaDetailResponse }) {
   );
 }
 
-/** @param closed 투표가 끝난(정해졌거나 못 정하고 마감된) 안건이면 지난 의견은 보여 주되 새 의견은 받지 않는다. 이어서 할 이야기는 다음 회차에서 한다 */
-function AgendaComments({ agendaId, closed }: { agendaId: number; closed: boolean }) {
+/**
+ * @param closed 투표가 끝난(정해졌거나 못 정하고 마감된) 안건이면 지난 의견은 보여 주되 새 의견은 받지 않는다. 이어서 할 이야기는 다음 회차에서 한다
+ * @param hideInput 최종 확정 반대 이유를 적는 동안 의견 입력 줄을 숨긴다
+ */
+function AgendaComments({ agendaId, closed, hideInput = false }: { agendaId: number; closed: boolean; hideInput?: boolean }) {
   const { roomId, room } = useRoom();
   const comments = useApi(`agenda-comments:${roomId}:${agendaId}`, () => api.agendaComments(roomId, agendaId), {
     live: true,
@@ -460,7 +505,7 @@ function AgendaComments({ agendaId, closed }: { agendaId: number; closed: boolea
   return (
     <div className="stack" style={{ paddingTop: 14, borderTop: "1px solid var(--line)" }}>
       <CommentList comments={list} />
-      {canWrite && (
+      {canWrite && !hideInput && (
         <form
           className="row"
           style={{ flexWrap: "nowrap" }}
