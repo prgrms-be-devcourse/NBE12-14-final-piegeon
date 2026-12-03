@@ -188,6 +188,69 @@ class RoomInviteApiIntegrationTest {
                 assertThat(data.path("notJoinableReason").isNull()).isTrue();
                 assertThat(data.path("surveyRequired").booleanValue()).isFalse();
             }
+
+            @Test
+            @DisplayName("설문을 마감한 조율 방은 미리보기에 설문 마감 시각을 준다")
+            void returnsSurveyClosedAtInPreview() throws java.lang.Exception {
+                Room openRoom = saveRoom("설문 중인 방", RoomStatus.SURVEYING);
+                Room closedRoom = saveRoom("설문 마감한 방", RoomStatus.SURVEYING);
+                LocalDateTime closedAt = LocalDateTime.now(clock).withNano(0);
+                jdbcTemplate.update(
+                        "update plan_room set survey_closed_at = ? where id = ?",
+                        closedAt,
+                        closedRoom.getId());
+
+                assertThat(previewData(openRoom, null).path("surveyClosedAt").isNull()).isTrue();
+                assertThat(
+                                LocalDateTime.parse(
+                                        previewData(closedRoom, null)
+                                                .path("surveyClosedAt")
+                                                .stringValue()))
+                        .isEqualTo(closedAt);
+            }
+
+            @Test
+            @DisplayName("만료되거나 정원이 찬 방은 로그인 전에도 합류 불가 사유를 주고 이미 멤버면 들어갈 수 있다고 알린다")
+            void reportsExpiredAndFullRoomsBeforeLogin() throws java.lang.Exception {
+                Room expiredRoom = saveRoom("만료된 방", RoomStatus.EXPIRED);
+                LoginSession expiredMember = login("만료 방 멤버");
+                join(expiredRoom, userRepository.findByEmail(expiredMember.email()).orElseThrow());
+                LoginSession visitor = login("새 방문자");
+
+                JsonNode expiredAnonymous = previewData(expiredRoom, null);
+                JsonNode expiredVisitor = previewData(expiredRoom, visitor.cookie());
+                JsonNode expiredMemberData = previewData(expiredRoom, expiredMember.cookie());
+
+                assertThat(expiredAnonymous.path("joinable").booleanValue()).isFalse();
+                assertThat(expiredAnonymous.path("notJoinableReason").stringValue())
+                        .isEqualTo("ROOM_EXPIRED");
+                assertThat(expiredVisitor.path("joinable").booleanValue()).isFalse();
+                assertThat(expiredVisitor.path("notJoinableReason").stringValue())
+                        .isEqualTo("ROOM_EXPIRED");
+                assertThat(expiredMemberData.path("notJoinableReason").stringValue())
+                        .isEqualTo("ALREADY_MEMBER");
+
+                Room fullRoom = saveRoom("가득 찬 방", RoomStatus.PLANNING);
+                LoginSession fullMember = login("정원 멤버");
+                join(fullRoom, userRepository.findByEmail(fullMember.email()).orElseThrow());
+                for (int memberNumber = 2; memberNumber <= 10; memberNumber++) {
+                    join(fullRoom, saveUser("정원 멤버 " + memberNumber));
+                }
+
+                JsonNode fullAnonymous = previewData(fullRoom, null);
+                JsonNode fullVisitor = previewData(fullRoom, visitor.cookie());
+                JsonNode fullMemberData = previewData(fullRoom, fullMember.cookie());
+
+                assertThat(fullAnonymous.path("memberCount").intValue()).isEqualTo(10);
+                assertThat(fullAnonymous.path("joinable").booleanValue()).isFalse();
+                assertThat(fullAnonymous.path("notJoinableReason").stringValue())
+                        .isEqualTo("ROOM_CAPACITY_EXCEEDED");
+                assertThat(fullVisitor.path("joinable").booleanValue()).isFalse();
+                assertThat(fullVisitor.path("notJoinableReason").stringValue())
+                        .isEqualTo("ROOM_CAPACITY_EXCEEDED");
+                assertThat(fullMemberData.path("notJoinableReason").stringValue())
+                        .isEqualTo("ALREADY_MEMBER");
+            }
         }
 
         @Nested
@@ -532,6 +595,10 @@ class RoomInviteApiIntegrationTest {
             builder.header("Cookie", cookie);
         }
         return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private JsonNode previewData(Room room, String cookie) throws java.lang.Exception {
+        return objectMapper.readTree(getPreview(room.getInviteCode(), cookie).body()).path("data");
     }
 
     private HttpResponse<String> postJoin(String inviteCode, String cookie)
