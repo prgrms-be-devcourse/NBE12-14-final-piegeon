@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { AgendaCard, CommentList } from "@/components/AgendaCard";
 import { CategoryIcon } from "@/components/CategoryIcon";
 import { useConfirm } from "@/components/ConfirmDialog";
@@ -518,12 +518,32 @@ export default function SchedulePage() {
     );
   }
 
+  // 고칠 수 있을 때 하루씩 보기의 사용법. 휴대폰에서는 제목 밑에 펼치기엔 길어서 제목 옆 물음표를 눌러야 보인다
+  const guide =
+    shownView === "all" || !editable ? null : coordinated ? (
+      <>
+        하루 10칸까지 시간, 확정된 장소, 메모를 넣어요.{" "}
+        {room.members.length === 1
+          ? "날짜별로 따로 확정하지 않고, 다 짠 뒤 한 번에 확정해요."
+          : "날짜별로 따로 확정하지 않고, 모두 동의해서 한 번에 확정해요."}{" "}
+        블록을 누르면 고치거나 순서와 날짜를 옮길 수 있어요. 컴퓨터에서는 끌어서 옮겨도 돼요
+      </>
+    ) : (
+      <>
+        하루 10칸까지 시간, 올린 장소, 메모를 넣어요. 따로 확정하는 단계 없이 언제든 고칠 수 있어요. 블록을 누르면 고치거나 순서와 날짜를 옮길 수
+        있어요. 컴퓨터에서는 끌어서 옮겨도 돼요
+      </>
+    );
+
   return (
     <>
       <div className="head">
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="head-top">
-            <h1>일정</h1>
+            <span className="head-title">
+              <h1>일정</h1>
+              {guide && <HeadHelp label="일정 화면 사용법">{guide}</HeadHelp>}
+            </span>
             {days.length > 1 && (
               <div className="viewsw" role="group" aria-label="보기 방식">
                 <button type="button" aria-pressed={shownView === "day"} onClick={() => pickView("day")}>
@@ -540,19 +560,8 @@ export default function SchedulePage() {
               모든 날의 일정을 한눈에 봐요.{" "}
               {editable ? "고치려면 날짜를 누르거나 '하루씩'으로 바꿔요" : READ_ONLY_REASON[status]}
             </p>
-          ) : editable && coordinated ? (
-            <p>
-              하루 10칸까지 시간, 확정된 장소, 메모를 넣어요.{" "}
-              {room.members.length === 1
-                ? "날짜별로 따로 확정하지 않고, 다 짠 뒤 한 번에 확정해요."
-                : "날짜별로 따로 확정하지 않고, 모두 동의해서 한 번에 확정해요."}{" "}
-              블록을 누르면 고치거나 순서와 날짜를 옮길 수 있어요. 컴퓨터에서는 끌어서 옮겨도 돼요
-            </p>
-          ) : editable ? (
-            <p>
-              하루 10칸까지 시간, 올린 장소, 메모를 넣어요. 따로 확정하는 단계 없이 언제든 고칠 수 있어요. 블록을 누르면 고치거나 순서와 날짜를
-              옮길 수 있어요. 컴퓨터에서는 끌어서 옮겨도 돼요
-            </p>
+          ) : guide ? (
+            <p className="head-desc">{guide}</p>
           ) : status === "SURVEYING" ? (
             <p>{READ_ONLY_REASON.SURVEYING}</p>
           ) : (
@@ -1412,5 +1421,42 @@ function AddItem({
         </button>
       </div>
     </form>
+  );
+}
+
+/**
+ * 제목 옆 물음표. 누르면 사용법을 말풍선으로 보여 주고, 바깥을 누르거나 Esc를 누르면 닫는다.
+ * 휴대폰에서만 보이고(globals.css .head-help), 컴퓨터에서는 제목 밑 설명(.head-desc)을 그대로 펼쳐 둔다
+ */
+function HeadHelp({ label, children }: { label: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  const id = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <span ref={ref} className="head-help">
+      <button type="button" className="help-q" aria-label={label} aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>
+        ?
+      </button>
+      <span id={id} className="help-tip" role="note" hidden={!open}>
+        {children}
+      </span>
+    </span>
   );
 }
