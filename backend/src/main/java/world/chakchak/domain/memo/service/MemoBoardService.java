@@ -13,6 +13,7 @@ import world.chakchak.domain.changelog.service.ChangeLogService;
 import world.chakchak.domain.memo.dto.MemoBoardResponse;
 import world.chakchak.domain.memo.dto.MemoCategoryResponse;
 import world.chakchak.domain.memo.dto.MemoResponse;
+import world.chakchak.domain.memo.dto.MemoVersionConflictData;
 import world.chakchak.domain.memo.entity.MemoCategory;
 import world.chakchak.domain.memo.entity.MemoItem;
 import world.chakchak.domain.memo.errorcode.MemoErrorCode;
@@ -206,18 +207,22 @@ public class MemoBoardService {
     /**
      * 메모의 내용을 바꾼다. 다른 멤버가 쓴 메모도 바꿀 수 있다.
      *
+     * <p>방 잠금은 동시에 도착한 요청을 한 줄로 세울 뿐이라, A가 고치는 사이 B가 먼저 저장하면 A가 B의 글을 모르고 덮어쓴다. 그래서 요청의 version(고치기
+     * 시작할 때 본 버전)을 지금 버전과 비교한다.
+     *
      * @throws BusinessException 방이 없으면 ROOM_NOT_FOUND, 활동 멤버가 아니면 FORBIDDEN, 조율 방이면
-     *     ROOM_TYPE_NOT_SUPPORTED, 없거나 다른 방의 메모면 MEMO_NOT_FOUND, 내용이 공백뿐이면 INVALID_INPUT
+     *     ROOM_TYPE_NOT_SUPPORTED, 없거나 다른 방의 메모면 MEMO_NOT_FOUND, 버전이 다르면 MEMO_VERSION_CONFLICT, 내용이
+     *     공백뿐이면 INVALID_INPUT
      */
     @Transactional
-    public MemoResponse updateMemo(Long roomId, Long memoId, Long userId, String content) {
+    public MemoResponse updateMemo(
+            Long roomId, Long memoId, Long userId, String content, long version) {
         RoomMember me = lockBoard(roomId, userId);
         MemoItem item = getMemoInRoom(roomId, memoId);
-        String before = item.getContent();
+        checkVersion(item, version);
 
-        item.changeContent(content);
-        // 같은 내용으로 다시 저장하면 바뀐 것이 없으니 새 소식을 남기지 않는다
-        if (before.equals(item.getContent())) {
+        // 같은 내용으로 다시 저장하면 바뀐 것이 없으니 버전도 그대로 두고 새 소식도 남기지 않는다
+        if (!item.changeContent(content)) {
             return MemoResponse.from(item);
         }
         // 응답의 modifiedAt이 바뀐 시각이 되도록 먼저 반영한다
@@ -281,6 +286,15 @@ public class MemoBoardService {
         return memoItemRepository
                 .findByIdAndMemoCategory_Room_Id(memoId, roomId)
                 .orElseThrow(() -> new BusinessException(MemoErrorCode.MEMO_NOT_FOUND));
+    }
+
+    // 요청이 본 버전이 낡았으면, 프론트가 다시 불러올 수 있게 지금 버전을 같이 알려 준다
+    private void checkVersion(MemoItem item, long version) {
+        if (!item.isSameVersion(version)) {
+            throw new BusinessException(
+                    MemoErrorCode.MEMO_VERSION_CONFLICT,
+                    new MemoVersionConflictData(item.getId(), item.getVersion()));
+        }
     }
 
     private List<MemoResponse> memosOf(MemoCategory category) {

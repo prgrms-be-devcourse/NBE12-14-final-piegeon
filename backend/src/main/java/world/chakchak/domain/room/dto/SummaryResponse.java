@@ -28,6 +28,7 @@ public record SummaryResponse(
         PLACE_DELETED,
         PLACE_STAGE_CHANGED,
         PLACE_CONFIRMED,
+        PLACE_DEADLINE_PROCESSED,
         SCHEDULE_CHANGED,
         PLAN_FINALIZED,
         MEMO_BOARD_CHANGED

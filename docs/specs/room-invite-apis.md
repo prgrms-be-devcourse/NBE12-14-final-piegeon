@@ -4,9 +4,9 @@
 
 ## R-04 초대 미리보기
 
-`GET /api/rooms/invites/{inviteCode}`는 비로그인 요청도 허용한다. 성공은 HTTP 200, 본문 코드 `INVITE_PREVIEW_FETCHED`이며 성공 메시지는 생략한다. 응답은 방 ID·이름·목적지·여행 날짜·방 종류(`type`)·상태·활동 멤버 수·합류 가능 여부·합류 불가 사유·설문 필요 여부를 포함한다. 멤버 이름과 초대 코드는 응답하지 않는다.
+`GET /api/rooms/invites/{inviteCode}`는 비로그인 요청도 허용한다. 성공은 HTTP 200, 본문 코드 `INVITE_PREVIEW_FETCHED`이며 성공 메시지는 생략한다. 응답은 방 ID·이름·목적지·여행 날짜·방 종류(`type`)·상태·설문 마감 시각·활동 멤버 수·합류 가능 여부·합류 불가 사유·설문 필요 여부를 포함한다. 멤버 이름과 초대 코드는 응답하지 않는다.
 
-비로그인 요청은 `LOGIN_REQUIRED`, 로그인한 활동 멤버는 `ALREADY_MEMBER`, 탈퇴 이력이 있는 사용자는 `REJOIN_NOT_ALLOWED`를 합류 불가 사유로 받는다. 초대 코드가 없으면 404 `INVITE_CODE_NOT_FOUND`다. `surveyRequired`는 조율 방(`COORDINATED`)이면서 `FINALIZED`가 아닐 때만 true다. 자유 방은 설문이 없어 늘 false다.
+로그인한 활동 멤버는 `ALREADY_MEMBER`, 탈퇴 이력이 있는 사용자는 `REJOIN_NOT_ALLOWED`를 합류 불가 사유로 받는다. 그 밖의 사용자는 만료된 방이면 `ROOM_EXPIRED`, 활동 멤버가 정원만큼 찼으면 `ROOM_CAPACITY_EXCEEDED`를 로그인 여부와 상관없이 받고, 둘 다 아닌 비로그인 요청은 `LOGIN_REQUIRED`를 받는다. `surveyClosedAt`은 설문을 마감한 시각이며 마감 전이면 null이다. 초대 코드가 없으면 404 `INVITE_CODE_NOT_FOUND`다. `surveyRequired`는 조율 방(`COORDINATED`)이면서 `FINALIZED`가 아닐 때만 true다. 자유 방은 설문이 없어 늘 false다.
 
 초대 미리보기에는 IP별 요청 횟수 제한을 적용하지 않는다. 애플리케이션 로그에는 초대 코드 원문을 남기지 않는다.
 

@@ -44,6 +44,19 @@ public class SurveyController {
         return ResponseEntity.ok(ApiResponse.success("SURVEY_FETCHED", result));
     }
 
+    @Operation(
+            summary = "멤버 설문 응답 조회",
+            description = "해당 여행방에서 특정 멤버가 제출한 설문 응답을 조회한다. " + "설문이 마감된 이후 멤버별 응답 내역을 확인할 수 있다.")
+    @GetMapping("/members/{memberId}")
+    public ResponseEntity<ApiResponse<SurveyMeResponse>> getMemberSurvey(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @PathVariable Long roomId,
+            @PathVariable Long memberId) {
+        SurveyMeResponse result =
+                surveyResponseService.getMemberSurvey(roomId, loginUser.userId(), memberId);
+        return ResponseEntity.ok(ApiResponse.success("SURVEY_FETCHED", result));
+    }
+
     @GetMapping("/report")
     public ResponseEntity<ApiResponse<SurveyReportResponse>> getReport(
             @AuthenticationPrincipal LoginUser loginUser, @PathVariable Long roomId) {

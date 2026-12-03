@@ -6,7 +6,7 @@ import { CategoryIcon } from "@/components/CategoryIcon";
 import { isCoordinated, useRoom } from "@/components/room";
 import { Avatar, Faces, Loading, Notice } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
-import { addDays, dateLabel, nowKst, remaining, todayKst } from "@/lib/format";
+import { addDays, clockLabel, dateLabel, nowKst, remaining, todayKst } from "@/lib/format";
 import { topics, useApi } from "@/lib/hooks";
 import type { AgendaListItem, ChangeLogItemResponse, PlaceCandidateItem } from "@/lib/types";
 
@@ -96,13 +96,6 @@ function direction(word: string): string {
 }
 
 const objectOf = (word: string) => particle(word, "을", "를");
-
-/** "오후 4:06" */
-function clockOf(value: string): string {
-  const [h, mi] = (value.split("T")[1] ?? "00:00").split(":").map(Number);
-  const hour = h % 12 === 0 ? 12 : h % 12;
-  return `${h < 12 ? "오전" : "오후"} ${hour}:${String(mi).padStart(2, "0")}`;
-}
 
 function dayTitle(day: string): string {
   const today = todayKst();
@@ -207,6 +200,16 @@ function describe(it: ChangeLogItemResponse): Line {
           <>
             <b>{name}</b>
             {objectOf(name)} 가고 싶은 곳에서 뺐어요
+          </>,
+          name,
+        );
+      // 예전 기록은 "투표 기한"으로 남아 있어서 둘 다 받는다. 화면에서는 "응답 기한"으로 부른다
+      if (what === "응답 기한이 지나 미응답 처리됐어요" || what === "투표 기한이 지나 미응답 처리됐어요")
+        return line(
+          "other",
+          <>
+            <b>{name}</b>
+            {particle(name, "은", "는")} 응답 기한이 지나 미응답 처리됐어요
           </>,
           name,
         );
@@ -441,6 +444,32 @@ export default function NewsPage() {
     return news;
   }, [lines, board.data]);
 
+  const deadlineIsDeparture = Boolean(room.opinionDeadlineAt?.startsWith(`${room.startDate}T00:00`));
+  const surveyTodo = (
+    <article className="nw-tc">
+      <div className="lb">
+        <h3>{room.surveyClosedAt ? "설문을 아직 안 냈어요" : "설문이 남았어요"}</h3>
+        {/* 마감 뒤에는 남은 시간이 의미가 없어서 보여 주지 않는다 */}
+        {!room.surveyClosedAt && room.opinionDeadlineAt && <span className="nw-due">{remaining(room.opinionDeadlineAt)}</span>}
+      </div>
+      <p className="muted">
+        {room.surveyClosedAt
+          ? "설문은 마감됐지만 지금 내도 돼요. 예산, 숙소, 하루 속도는 다시 투표할 때부터 선지에 들어가요"
+          : deadlineIsDeparture
+            ? "예산, 숙소, 하루 속도를 골라 주세요. 출발일 0시까지 모두 내야 같이 정하기가 열리고, 못 모이면 방이 닫혀요"
+            : "예산, 숙소, 하루 속도를 골라 주세요. 모두 내면 갈린 것만 같이 정해요"}
+      </p>
+      <div className="ft">
+        <span className="small muted">
+          {room.members.length}명 중 {room.members.filter((m) => m.surveySubmitted).length}명이 냈어요
+        </span>
+        <Link className="btn btn-accent btn-sm" href={`${base}/survey`}>
+          설문하러 가기
+        </Link>
+      </div>
+    </article>
+  );
+
   const toggle = (id: number) =>
     setOpened((prev) => {
       const next = new Set(prev);
@@ -465,26 +494,13 @@ export default function NewsPage() {
             <h2>내가 해야 할 것</h2>
           </div>
           <section className="nw-todo" aria-label="내가 해야 할 것">
-            {surveyLeft && (
-              <article className="nw-tc">
-                <div className="lb">
-                  <h3>설문이 남았어요</h3>
-                  {room.opinionDeadlineAt && <span className="nw-due">{remaining(room.opinionDeadlineAt)}</span>}
-                </div>
-                <p className="muted">예산, 숙소, 하루 속도를 골라 주세요. 모두 내면 갈린 것만 같이 정해요</p>
-                <div className="ft">
-                  <span className="small muted">
-                    {room.members.length}명 중 {room.members.filter((m) => m.surveySubmitted).length}명이 냈어요
-                  </span>
-                  <Link className="btn btn-accent btn-sm" href={`${base}/survey`}>
-                    설문하러 가기
-                  </Link>
-                </div>
-              </article>
-            )}
+            {/* 설문이 마감됐으면 내도 되는 일일 뿐이라 투표 뒤에 둔다 */}
+            {surveyLeft && !room.surveyClosedAt && surveyTodo}
             {myVotes.map((a) => (
-              <VoteTodo key={a.agendaId} item={a} href={`${base}/vote`} />
+              // 최종 확정 투표는 일정 화면에서 동의·반대한다
+              <VoteTodo key={a.agendaId} item={a} href={a.subject === "FINAL_PLAN" ? `${base}/schedule` : `${base}/vote`} />
             ))}
+            {surveyLeft && room.surveyClosedAt && surveyTodo}
           </section>
         </>
       )}
@@ -520,9 +536,9 @@ export default function NewsPage() {
       {first.data && (
         <>
           <div className="nw-sh">
-            <h2>친구들이 한 일</h2>
+            <h2>방에서 있었던 일</h2>
           </div>
-          <section className="nw-feed" aria-label="친구들이 한 일">
+          <section className="nw-feed" aria-label="방에서 있었던 일">
             {lines.length === 0 && <div className="empty">아직 소식이 없어요</div>}
             {days.map(({ day, rows }) => (
               <div key={day}>
@@ -537,7 +553,7 @@ export default function NewsPage() {
                       <div key={id} className="nw-sys">
                         <i aria-hidden="true" />
                         <span>{head.text}</span>
-                        <span className="tm">{clockOf(head.it.createdAt)}</span>
+                        <span className="tm">{clockLabel(head.it.createdAt)}</span>
                       </div>
                     );
                   const isOpen = opened.has(id);
@@ -547,7 +563,7 @@ export default function NewsPage() {
                       <div>
                         <div className="who">
                           <b>{actor.name}</b>
-                          <span>{clockOf(head.it.createdAt)}</span>
+                          <span>{clockLabel(head.it.createdAt)}</span>
                         </div>
                         {row.type === "one" ? (
                           <p className="tx">{head.text}</p>
@@ -565,7 +581,7 @@ export default function NewsPage() {
                                 {row.lines.map((l) => (
                                   <li key={l.it.logId}>
                                     <span>{l.text}</span>
-                                    <span className="tm">{clockOf(l.it.createdAt)}</span>
+                                    <span className="tm">{clockLabel(l.it.createdAt)}</span>
                                   </li>
                                 ))}
                               </ul>

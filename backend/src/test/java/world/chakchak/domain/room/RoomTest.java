@@ -77,6 +77,14 @@ class RoomTest {
         class Success {
 
             @Test
+            @DisplayName("방을 만들면 최대 정원은 10명으로 설정된다")
+            void defaultsCapacityToTen() {
+                Room room = roomOf(RoomType.COORDINATED);
+
+                assertThat(room.getMaxCapacity()).isEqualTo(10);
+            }
+
+            @Test
             @DisplayName("조율 방은 SURVEYING으로 시작하고 의견 기한은 생성 시각 + 3일이다")
             void startsCoordinatedRoomInSurveying() {
                 Room room = roomOf(RoomType.COORDINATED);
@@ -85,6 +93,40 @@ class RoomTest {
                 assertThat(room.isCoordinated()).isTrue();
                 assertThat(room.getStatus()).isEqualTo(RoomStatus.SURVEYING);
                 assertThat(room.getOpinionDeadlineAt()).isEqualTo(NOW.plusDays(3));
+            }
+
+            @Test
+            @DisplayName("출발 1일 전에 만든 조율 방의 의견 기한은 출발일 0시로 제한된다")
+            void limitsDeadlineToStartOfDayWhenDepartureIsTomorrow() {
+                LocalDate startDate = NOW.toLocalDate().plusDays(1);
+                Room room =
+                        Room.create(
+                                "여름 여행",
+                                "부산",
+                                startDate,
+                                startDate.plusDays(2),
+                                "ABCD1234",
+                                RoomType.COORDINATED,
+                                Clock.fixed(NOW.atZone(SEOUL).toInstant(), SEOUL));
+
+                assertThat(room.getOpinionDeadlineAt()).isEqualTo(startDate.atStartOfDay());
+            }
+
+            @Test
+            @DisplayName("출발 2일 전에 만든 조율 방의 의견 기한은 출발일 0시로 제한된다")
+            void limitsDeadlineToStartOfDayWhenDepartureIsInTwoDays() {
+                LocalDate startDate = NOW.toLocalDate().plusDays(2);
+                Room room =
+                        Room.create(
+                                "여름 여행",
+                                "부산",
+                                startDate,
+                                startDate.plusDays(2),
+                                "ABCD1234",
+                                RoomType.COORDINATED,
+                                Clock.fixed(NOW.atZone(SEOUL).toInstant(), SEOUL));
+
+                assertThat(room.getOpinionDeadlineAt()).isEqualTo(startDate.atStartOfDay());
             }
 
             @Test
@@ -240,6 +282,16 @@ class RoomTest {
 
                 assertThat(room.getStatus()).isEqualTo(RoomStatus.EXPIRED);
             }
+
+            @Test
+            @DisplayName("D-DAY까지 최종 확정하지 못한 PLANNING 조율 방은 EXPIRED가 된다")
+            void expiresPlanningRoom() {
+                Room room = roomIn(RoomStatus.PLANNING);
+
+                room.expire();
+
+                assertThat(room.getStatus()).isEqualTo(RoomStatus.EXPIRED);
+            }
         }
 
         @Nested
@@ -281,9 +333,18 @@ class RoomTest {
             }
 
             @Test
-            @DisplayName("SURVEYING이 아닌 방은 EXPIRED로 바꿀 수 없다")
-            void rejectsExpireOutsideSurveying() {
-                Room room = roomIn(RoomStatus.PLANNING);
+            @DisplayName("SURVEYING·PLANNING이 아닌 방은 EXPIRED로 바꿀 수 없다")
+            void rejectsExpireOutsideSurveyingOrPlanning() {
+                Room room = roomIn(RoomStatus.REVIEWING);
+
+                assertThatThrownBy(room::expire).isInstanceOf(IllegalStateException.class);
+                assertThat(room.getStatus()).isEqualTo(RoomStatus.REVIEWING);
+            }
+
+            @Test
+            @DisplayName("자유 방은 확정 단계가 없어 EXPIRED로 바꿀 수 없다")
+            void rejectsExpireFreeRoom() {
+                Room room = roomOf(RoomType.FREE);
 
                 assertThatThrownBy(room::expire).isInstanceOf(IllegalStateException.class);
                 assertThat(room.getStatus()).isEqualTo(RoomStatus.PLANNING);

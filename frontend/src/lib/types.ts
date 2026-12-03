@@ -23,7 +23,7 @@ export type RoomStatus = "SURVEYING" | "PLANNING" | "REVIEWING" | "FINALIZED" | 
  * 설문·안건 대신 메모 보드를 쓴다. 혼자 가는 여행도 자유 방으로 만든다(ADR 0002)
  */
 export type RoomType = "COORDINATED" | "FREE";
-export type NotJoinableReason = "LOGIN_REQUIRED" | "ALREADY_MEMBER" | "REJOIN_NOT_ALLOWED";
+export type NotJoinableReason = "LOGIN_REQUIRED" | "ALREADY_MEMBER" | "REJOIN_NOT_ALLOWED" | "ROOM_EXPIRED" | "ROOM_CAPACITY_EXCEEDED";
 
 export interface CreateRoomRequest {
   name: string;
@@ -42,6 +42,8 @@ export interface InvitePreviewResponse {
   endDate: string;
   type: RoomType;
   status: RoomStatus;
+  /** 설문을 마감한 시각. SURVEYING이어도 값이 있으면 설문은 끝나고 갈린 것을 정하는 중이다 */
+  surveyClosedAt: string | null;
   memberCount: number;
   joinable: boolean;
   notJoinableReason: NotJoinableReason | null;
@@ -171,6 +173,8 @@ export interface AgendaListItem {
   eligible: boolean;
   myOptionId: number | null;
   resolvedOption: OptionRef | null;
+  // 미투표자를 빼면 만장일치라 지금 이 선지로 확정할 수 있으면 그 선지 id (V-10)
+  acceptableOptionId: number | null;
 }
 
 export interface CreateAgendaRequest {
@@ -202,6 +206,8 @@ export interface AgendaDetailResponse {
   votedCount: number;
   eligible: boolean;
   myOptionId: number | null;
+  // 미투표자를 빼면 만장일치라 지금 이 선지로 확정할 수 있으면 그 선지 id (V-10)
+  acceptableOptionId: number | null;
   options: AgendaOptionResult[];
 }
 
@@ -220,7 +226,7 @@ export interface CommentListResponse {
 
 // ---------- 장소 ----------
 export type PlaceStage = "COMPLEMENT" | "PARTIAL" | "FULL" | "CONFIRMED";
-export type PlaceReactionType = "WANT" | "NOPE";
+export type PlaceReactionType = "WANT" | "NOPE" | "ABSTAIN";
 export type PlaceCategory = ActivityCode;
 
 export interface PlaceSearchItem {
@@ -228,6 +234,9 @@ export interface PlaceSearchItem {
   name: string;
   address: string;
   placeType: string | null;
+  /** Google 장소 종류의 한국어 이름 (예: 역사적 명소, 시장) */
+  placeTypeLabel: string | null;
+  googleMapsUrl: string | null;
   alreadyRegistered: boolean;
 }
 
@@ -249,8 +258,12 @@ export interface PlaceCandidateItem {
   agreedBy: MemberRef[];
   nopeCount: number;
   nopedBy: MemberRef[];
+  abstainCount: number;
   suggestedBy: MemberRef;
   confirmedAt: string | null;
+  votingDeadlineAt: string | null;
+  deadlineProcessedAt: string | null;
+  canConfirm: boolean;
 }
 
 export interface PlaceBoardResponse {
@@ -266,14 +279,16 @@ export interface PlaceDetailResponse {
   category: { value: PlaceCategory; label: string } | null;
   address: string;
   googleMapsUrl: string | null;
-  // 사진 API가 머지되기 전 백엔드에는 이 칸이 없다
-  photoUrl?: string | null;
   stage: PlaceStage;
   agreeCount: number;
+  abstainCount: number;
   activeMemberCount: number;
   suggestedBy: MemberRef;
   registeredAt: string;
   confirmedAt: string | null;
+  votingDeadlineAt: string | null;
+  deadlineProcessedAt: string | null;
+  canConfirm: boolean;
   reactions: {
     memberId: number;
     name: string;
@@ -352,6 +367,8 @@ export interface MemoResponse {
   writtenBy: MemoMember;
   createdAt: string;
   modifiedAt: string;
+  /** 처음 0, 내용이 바뀔 때마다 1씩 오른다. 고칠 때 그대로 보내서 다른 멤버가 먼저 고쳤는지 서버가 확인한다 */
+  version: number;
 }
 
 /** 메모 카테고리 하나와 그 안의 메모. 메모는 목록 순서가 화면 순서다 */

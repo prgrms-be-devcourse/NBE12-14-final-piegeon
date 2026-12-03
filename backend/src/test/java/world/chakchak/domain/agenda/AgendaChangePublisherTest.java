@@ -236,6 +236,7 @@ class AgendaChangePublisherTest {
                                 2,
                                 true,
                                 21L,
+                                null,
                                 List.of(
                                         new OptionResult(21L, "30만원", "300000", 2, List.of(), null),
                                         new OptionResult(

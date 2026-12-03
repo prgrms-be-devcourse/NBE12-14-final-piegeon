@@ -37,6 +37,7 @@ import world.chakchak.domain.comment.dto.CommentListResponse;
 import world.chakchak.domain.comment.dto.CommentRequest;
 import world.chakchak.domain.comment.dto.CommentResponse;
 import world.chakchak.domain.comment.service.CommentService;
+import world.chakchak.domain.place.service.PlaceDeadlineService;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomMember;
 import world.chakchak.domain.room.entity.RoomStatus;
@@ -70,6 +71,7 @@ public class AgendaService {
     private final AgendaOptionRepository agendaOptionRepository;
     private final VoteRepository voteRepository;
     private final SurveyResponseService surveyResponseService;
+    private final PlaceDeadlineService placeDeadlineService;
     private final AgendaChangePublisher agendaChangePublisher;
     private final Clock clock;
 
@@ -95,11 +97,19 @@ public class AgendaService {
                         .collect(Collectors.groupingBy(v -> v.getAgendaItem().getId()));
 
         Map<Long, OptionRef> resolvedOptions = resolvedOptions(agendas);
+        // 방의 안건을 모두 읽었으므로 같은 주제(자유 안건은 제목까지)의 최신 회차를 따로 조회하지 않고 여기서 구한다
+        Map<List<Object>, Integer> latestRounds =
+                agendas.stream()
+                        .collect(
+                                Collectors.toMap(
+                                        AgendaService::roundKey, AgendaItem::getRound, Math::max));
+        LocalDateTime now = LocalDateTime.now(clock);
 
         List<AgendaListResponse.Item> summaries =
                 agendas.stream()
                         .map(a -> {
                             List<Vote> votes = votesByAgenda.getOrDefault(a.getId(), List.of());
+                            boolean latestRound = latestRounds.get(roundKey(a)) == a.getRound();
                             return AgendaListResponse.Item.of(
                                     a,
                                     votes.size(),
@@ -108,7 +118,8 @@ public class AgendaService {
                                     // Map.of()는 get(null)에서 NPE를 던지므로 결정되지 않은 안건은 먼저 거른다
                                     a.getResolvedOptionId() == null
                                             ? null
-                                            : resolvedOptions.get(a.getResolvedOptionId()));
+                                            : resolvedOptions.get(a.getResolvedOptionId()),
+                                    acceptableOptionId(a, votes, latestRound, now));
                         })
                         .toList();
         return new AgendaListResponse(summaries);
@@ -229,16 +240,16 @@ public class AgendaService {
     }
 
     /**
-     * 안건이 미결(EXPIRED)로 끝난 뒤 방 상태를 반영한다. 최종 확정이면 방이 PLANNING으로 돌아간다. 설문 안건은 다음 회차(V-04)를 기다리므로 방은
-     * SURVEYING에 머문다. (R-06 total_voter 0, 13-2 마감)
+     * 안건이 미결(EXPIRED)로 끝난 뒤 방 상태를 반영한다. 최종 확정이면 방이 PLANNING으로 돌아가고, 미확정·미처리 장소 후보의 투표 기한을 연장한다. 설문
+     * 안건은 다음 회차(V-04)를 기다리므로 방은 SURVEYING에 머문다. (R-06 total_voter 0, 13-2 마감)
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void applyExpired(Room lockedRoom, AgendaItem agenda) {
+    public void applyExpired(Room lockedRoom, AgendaItem agenda, LocalDateTime now) {
         if (agenda.getStatus() != AgendaStatus.EXPIRED) {
             throw new IllegalStateException("미결 마감된 안건이 아닙니다: agendaId=" + agenda.getId());
         }
         if (agenda.getSubject() == AgendaSubject.FINAL_PLAN) {
-            lockedRoom.returnToPlanning();
+            returnToPlanning(lockedRoom, agenda, now);
         }
     }
 
@@ -265,7 +276,7 @@ public class AgendaService {
                 continue;
             }
             agenda.expire();
-            applyExpired(room, agenda);
+            applyExpired(room, agenda, now);
             agendaChangePublisher.expired(null, agenda);
         }
     }
@@ -276,15 +287,17 @@ public class AgendaService {
     }
 
     /**
-     * 출발일 00:00(D-DAY)이 된 방의 남은 안건을 활동 멤버가 낸 표로 결정한다.
+     * 출발일 00:00(D-DAY)이 된 조율 방의 남은 안건을 활동 멤버가 낸 표로 결정하고, 그래도 확정되지 않은 방을 만료한다.
      *
-     * <p>집계가 끝나면 방이 PLANNING·FINALIZED·EXPIRED로 바뀌어 같은 방을 다시 처리하지 않는다.
+     * <p>D-DAY부터는 최종 확정 투표를 열 수 없어, 집계 뒤에도 PLANNING인 방(최종 투표를 안 열었거나, 반대·미결로 돌아왔거나, 이번 집계로 설문 조율이
+     * 끝난 방)은 EXPIRED로 닫는다. 집계가 끝나면 방이 FINALIZED·EXPIRED로 바뀌어 같은 방을 다시 처리하지 않는다.
      */
     @Transactional
     public void runFinalTally(Long roomId) {
         Room room = roomService.getForUpdate(roomId);
         LocalDateTime now = LocalDateTime.now(clock);
-        if (AgendaItem.canOpenAt(room, now)) {
+        // 자유 방은 확정 단계가 없어 출발일이 지나도 PLANNING 그대로 쓴다
+        if (!room.isCoordinated() || AgendaItem.canOpenAt(room, now)) {
             return;
         }
         if (room.getStatus() == RoomStatus.SURVEYING) {
@@ -292,9 +305,12 @@ public class AgendaService {
         } else if (room.getStatus() == RoomStatus.REVIEWING) {
             tallyFinalPlan(room, now);
         }
+        if (room.getStatus() == RoomStatus.PLANNING) {
+            expireRoom(room);
+        }
     }
 
-    // 세 항목이 모두 결정되면 PLANNING, 설문이 마감되지 않았거나 표가 0개이거나 1위가 동점인 항목이 있으면 방이 EXPIRED다
+    // 세 항목이 모두 결정되면 PLANNING(곧이어 만료), 설문 미마감·표 0개·1위 동점인 항목이 있으면 방이 EXPIRED다
     private void tallySurveyAgendas(Room room, LocalDateTime now) {
         boolean allResolved = room.getSurveyClosedAt() != null;
         for (AgendaSubject subject : SURVEY_SUBJECTS) {
@@ -312,11 +328,15 @@ public class AgendaService {
             room.startPlanning();
             agendaChangePublisher.coordinationCompleted(room, null);
         } else {
-            // 닫힌 방에 투표 중인 자유 안건을 남기지 않는다. 시스템이 끝낸 것이라 행위자는 없다
-            expireVotingCustomAgendas(null, room.getId());
-            room.expire();
-            agendaChangePublisher.roomExpired(room);
+            expireRoom(room);
         }
+    }
+
+    private void expireRoom(Room room) {
+        // 닫힌 방에 투표 중인 자유 안건을 남기지 않는다. 시스템이 끝낸 것이라 행위자는 없다
+        expireVotingCustomAgendas(null, room.getId());
+        room.expire();
+        agendaChangePublisher.roomExpired(room);
     }
 
     private boolean tallySurveyAgenda(AgendaItem agenda, LocalDateTime now) {
@@ -347,7 +367,7 @@ public class AgendaService {
                                         "최종 투표 안건이 없습니다: roomId=" + room.getId()));
         // 마지막 멤버가 나가면 안건만 미결이 되고 방은 REVIEWING에 남는다 (R-06)
         if (agenda.getStatus() == AgendaStatus.EXPIRED) {
-            applyExpired(room, agenda);
+            applyExpired(room, agenda, now);
             return;
         }
         Optional<AgendaOption> winner = agenda.finalTallyOption(activeMemberVotes(agenda));
@@ -357,15 +377,13 @@ public class AgendaService {
             return;
         }
         agenda.expire();
-        applyExpired(room, agenda);
+        applyExpired(room, agenda, now);
         agendaChangePublisher.expired(null, agenda);
     }
 
     // 미결로 끝난 회차에는 나간 멤버의 표가 남아 있다. 떠난 사람의 표로 결과를 정하지 않는다
     private List<Vote> activeMemberVotes(AgendaItem agenda) {
-        return voteRepository.findAllByAgendaItemId(agenda.getId()).stream()
-                .filter(vote -> vote.getMember().getLeftAt() == null)
-                .toList();
+        return withoutLeftMembers(voteRepository.findAllByAgendaItemId(agenda.getId()));
     }
 
     /**
@@ -471,7 +489,7 @@ public class AgendaService {
             // 나간 멤버가 원한 결과가 아니라 시스템이 다시 판정한 결과라 행위자를 남기지 않는다
             if (agenda.getStatus() == AgendaStatus.EXPIRED) {
                 if (activeMembersRemain) {
-                    applyExpired(lockedRoom, agenda);
+                    applyExpired(lockedRoom, agenda, now);
                     agendaChangePublisher.expired(null, agenda);
                 }
             } else if (activeMembersRemain) {
@@ -493,7 +511,7 @@ public class AgendaService {
         }
         if (agenda.getSubject() == AgendaSubject.FINAL_PLAN) {
             if (option.isReject()) {
-                lockedRoom.returnToPlanning();
+                returnToPlanning(lockedRoom, agenda, now);
                 agendaChangePublisher.resolved(actor, agenda, option);
             } else {
                 lockedRoom.finalizePlan(now);
@@ -507,6 +525,13 @@ public class AgendaService {
             lockedRoom.startPlanning();
             agendaChangePublisher.coordinationCompleted(lockedRoom, actor);
         }
+    }
+
+    // REVIEWING 중에는 장소 반응·확정이 막혀 있으므로 PLANNING으로 복귀할 때 그 기간만큼 미확정·미처리 후보의 기한을 연장한다
+    private void returnToPlanning(Room lockedRoom, AgendaItem finalPlanAgenda, LocalDateTime now) {
+        lockedRoom.returnToPlanning();
+        placeDeadlineService.extendDeadlinesForReviewing(
+                lockedRoom, finalPlanAgenda.getCreatedAt(), now);
     }
 
     // 5-2: 예산·숙소·이동 강도의 가장 최근 회차가 모두 RESOLVED면 설문 조율이 끝난 것이다
@@ -547,7 +572,58 @@ public class AgendaService {
                         .toList();
 
         return AgendaDetailResponse.of(
-                agenda, votes.size(), agenda.isEligible(me), myOptionId(votes, me), results);
+                agenda,
+                votes.size(),
+                agenda.isEligible(me),
+                myOptionId(votes, me),
+                acceptableOptionId(agenda, votes),
+                results);
+    }
+
+    // 같은 주제의 회차를 묶는 키. 자유 안건은 subject가 모두 CUSTOM이라 제목까지 본다
+    private static List<Object> roundKey(AgendaItem agenda) {
+        return List.of(agenda.getSubject(), agenda.getTitle());
+    }
+
+    // 상세 하나만 볼 때는 최신 회차인지 조회해서 판단한다. 결정됐거나 최종 확정이면 확정할 일이 없어 조회하지 않는다
+    private Long acceptableOptionId(AgendaItem agenda, List<Vote> votes) {
+        if (agenda.getStatus() == AgendaStatus.RESOLVED || !agenda.getSubject().isReopenable()) {
+            return null;
+        }
+        return acceptableOptionId(agenda, votes, isLatestRound(agenda), LocalDateTime.now(clock));
+    }
+
+    /** 지금 이 안건을 미투표자를 뺀 만장일치로 확정(V-10)할 수 있으면 그 선지 id. 프론트가 확정 버튼을 켜고 끄는 데 쓴다. */
+    private static Long acceptableOptionId(
+            AgendaItem agenda, List<Vote> votes, boolean latestRound, LocalDateTime now) {
+        if (!latestRound
+                || !AgendaItem.canOpenAt(agenda.getRoom(), now)
+                || !roundsChangeableIn(agenda.getRoom().getStatus(), agenda.getSubject())) {
+            return null;
+        }
+        return agenda.majorityAgreedOption(withoutLeftMembers(votes))
+                .map(AgendaOption::getId)
+                .orElse(null);
+    }
+
+    private boolean isLatestRound(AgendaItem agenda) {
+        return agendaItemRepository
+                .findTopByRoomIdAndSubjectAndTitleOrderByRoundDesc(
+                        agenda.getRoom().getId(), agenda.getSubject(), agenda.getTitle())
+                .map(latest -> latest.getId().equals(agenda.getId()))
+                .orElse(true);
+    }
+
+    // 명세 2-1: 설문 안건의 회차는 설문 조율 구간(SURVEYING)에서만, 자유 안건은 SURVEYING·PLANNING에서 다룬다 (V-04, V-10)
+    private static boolean roundsChangeableIn(RoomStatus roomStatus, AgendaSubject subject) {
+        if (subject == AgendaSubject.CUSTOM) {
+            return roomStatus == RoomStatus.SURVEYING || roomStatus == RoomStatus.PLANNING;
+        }
+        return subject.isSurvey() && roomStatus == RoomStatus.SURVEYING;
+    }
+
+    private static List<Vote> withoutLeftMembers(List<Vote> votes) {
+        return votes.stream().filter(vote -> vote.getMember().getLeftAt() == null).toList();
     }
 
     private static OptionResult toOptionResult(AgendaOption option, List<MemberRef> voters) {
@@ -748,6 +824,56 @@ public class AgendaService {
         agendaChangePublisher.opened(me, next);
 
         return toDetail(next, me);
+    }
+
+    /**
+     * 미투표자를 빼면 만장일치인 안건을 그 선지로 확정한다 (V-10). 자격자 과반이 투표했고 그 표가 모두 같을 때만 확정할 수 있다. 확정하지 않고 다음
+     * 회차(V-04)를 열어 계속 정할 수도 있다.
+     *
+     * <p>투표 중(VOTING)이면 마감을 기다리지 않고, 마감으로 미결(EXPIRED)이 된 회차도 다음 회차가 열리기 전이면 확정할 수 있다. 활동 멤버 누구나 누를
+     * 수 있고, 다음 회차 열기와 동시에 눌러도 방 잠금으로 한 쪽만 처리된다. 설문 안건 세 개가 모두 결정되면 방이 PLANNING으로 넘어간다 (5-2).
+     */
+    @Transactional
+    public AgendaDetailResponse acceptMajority(Long roomId, Long agendaId, Long userId) {
+        Room room = roomService.getForUpdate(roomId);
+        LocalDateTime now = LocalDateTime.now(clock);
+        RoomMember me = roomMemberService.getActiveMember(roomId, userId);
+
+        AgendaItem agenda = getAgendaInRoom(roomId, agendaId);
+        // 최종 확정은 반대 즉시 반려, 미투표 시 PLANNING 복귀 규칙을 따른다
+        if (!agenda.getSubject().isReopenable()) {
+            throw new BusinessException(AgendaErrorCode.AGENDA_NOT_ACCEPTABLE);
+        }
+        if (!roundsChangeableIn(room.getStatus(), agenda.getSubject())) {
+            throw new BusinessException(CommonErrorCode.INVALID_STATUS);
+        }
+        if (agenda.getStatus() == AgendaStatus.RESOLVED) {
+            throw new BusinessException(AgendaErrorCode.AGENDA_CLOSED);
+        }
+        // D-DAY부터는 설문 안건을 최종 집계(13-3)가 정하고, 자유 안건은 더 다루지 않는다
+        if (!AgendaItem.canOpenAt(room, now)) {
+            throw new BusinessException(AgendaErrorCode.AGENDA_DEADLINE_PASSED);
+        }
+        AgendaItem latest =
+                agendaItemRepository
+                        .findTopByRoomIdAndSubjectAndTitleOrderByRoundDesc(
+                                roomId, agenda.getSubject(), agenda.getTitle())
+                        .orElse(agenda);
+        if (!latest.getId().equals(agenda.getId())) {
+            throw new BusinessException(
+                    AgendaErrorCode.AGENDA_ALREADY_REOPENED, Map.of("agendaId", latest.getId()));
+        }
+        AgendaOption option =
+                agenda.majorityAgreedOption(activeMemberVotes(agenda))
+                        .orElseThrow(
+                                () -> new BusinessException(AgendaErrorCode.AGENDA_NOT_ACCEPTABLE));
+
+        agenda.resolveByMajority(option, now);
+        applyResolved(room, me, agenda, option, now);
+        AgendaDetailResponse detail = toDetail(agenda, me);
+        // 이 안건 카드를 보던 다른 멤버의 화면이 다시 불러와 확정 버튼이 사라진다
+        agendaChangePublisher.voteUpdated(roomId, detail);
+        return detail;
     }
 
     private List<AgendaOption> nextRoundOptions(Long roomId, AgendaItem previous, AgendaItem next) {

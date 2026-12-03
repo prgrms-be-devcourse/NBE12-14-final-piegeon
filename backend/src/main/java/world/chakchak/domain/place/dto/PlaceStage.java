@@ -34,7 +34,7 @@ public enum PlaceStage {
         if (confirmed) {
             return CONFIRMED;
         }
-        if (wantCount >= activeMemberCount) {
+        if (activeMemberCount > 0 && wantCount >= activeMemberCount) {
             return FULL;
         }
         if (wantCount >= 2) {

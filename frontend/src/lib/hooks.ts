@@ -193,14 +193,19 @@ export function useMe() {
  * 로그인 뒤 돌아갈 주소. 다른 사이트로 가지 않게 우리 주소만 받는다.
  * "/\evil.com"이나 탭·줄바꿈이 섞인 주소는 브라우저가 "//evil.com"(다른 사이트)으로 읽는다.
  * 글자를 하나씩 막는 대신 브라우저와 같은 규칙으로 주소를 풀어 보고, 우리 사이트를 벗어나면 받지 않는다.
+ * 푸는 과정에서 "/..//evil.com"이 "//evil.com"이 되듯 새 주소가 생길 수 있어서, 들어온 값이 아니라 돌려줄 값을 한 번 더 확인한다.
+ * 다시 풀 때는 다른 가짜 주소를 기준으로 쓴다. 같은 기준이면 "/..//chakchak.invalid/x"처럼 기준 주소를 흉내 낸 값이 통과한다.
  */
 export function safeNext(next: string | null, fallback = "/rooms"): string {
   if (!next || !next.startsWith("/")) return fallback;
   const base = "http://chakchak.invalid";
+  const recheckBase = "https://recheck.invalid";
   try {
     const url = new URL(next, base);
     if (url.origin !== base) return fallback;
-    return url.pathname + url.search + url.hash;
+    const path = url.pathname + url.search + url.hash;
+    if (path.startsWith("//") || new URL(path, recheckBase).origin !== recheckBase) return fallback;
+    return path;
   } catch {
     return fallback;
   }

@@ -24,6 +24,7 @@ import world.chakchak.domain.room.dto.RoomListResponse;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomMember;
 import world.chakchak.domain.room.entity.RoomStatus;
+import world.chakchak.domain.room.entity.RoomType;
 import world.chakchak.domain.room.errorcode.RoomErrorCode;
 import world.chakchak.domain.room.repository.RoomMemberRepository;
 import world.chakchak.domain.room.repository.RoomRepository;
@@ -58,8 +59,8 @@ public class RoomService {
                         .orElseThrow(
                                 () -> new BusinessException(RoomErrorCode.INVITE_CODE_NOT_FOUND));
 
-        NotJoinableReason notJoinableReason = resolveNotJoinableReason(room.getId(), userId);
         long memberCount = roomMemberRepository.countByRoom_IdAndLeftAtIsNull(room.getId());
+        NotJoinableReason notJoinableReason = resolveNotJoinableReason(room, memberCount, userId);
         return InvitePreviewResponse.from(room, memberCount, notJoinableReason);
     }
 
@@ -84,23 +85,41 @@ public class RoomService {
                     throw new BusinessException(RoomErrorCode.REJOIN_NOT_ALLOWED);
                 });
 
+        if (roomMemberRepository.countByRoom_IdAndLeftAtIsNull(room.getId())
+                >= room.getMaxCapacity()) {
+            throw new BusinessException(RoomErrorCode.ROOM_CAPACITY_EXCEEDED);
+        }
+
         RoomMember member = roomMemberService.addMember(room, userId);
         changeLogService.recordMemberJoined(room, member);
         return new JoinRoomResponse(room.getId(), member.getId(), room.isSurveyRequiredOnJoin());
     }
 
-    private NotJoinableReason resolveNotJoinableReason(Long roomId, Long userId) {
-        if (userId == null) {
-            return NotJoinableReason.LOGIN_REQUIRED;
+    /**
+     * 합류 API가 거절할 사유를 미리 알려 준다. 이미 멤버면 만료·정원과 상관없이 방에 들어갈 수 있어야 해서 멤버 이력을 먼저 본다. 비로그인이어도 만료·정원은
+     * 누구에게나 같으니 로그인보다 먼저 알려 가입까지 마친 뒤에 막히지 않게 한다.
+     */
+    private NotJoinableReason resolveNotJoinableReason(Room room, long memberCount, Long userId) {
+        if (userId != null) {
+            NotJoinableReason memberReason =
+                    roomMemberRepository
+                            .findByRoom_IdAndUser_Id(room.getId(), userId)
+                            .map(member ->
+                                    member.getLeftAt() == null
+                                            ? NotJoinableReason.ALREADY_MEMBER
+                                            : NotJoinableReason.REJOIN_NOT_ALLOWED)
+                            .orElse(null);
+            if (memberReason != null) {
+                return memberReason;
+            }
         }
-
-        return roomMemberRepository
-                .findByRoom_IdAndUser_Id(roomId, userId)
-                .map(member ->
-                        member.getLeftAt() == null
-                                ? NotJoinableReason.ALREADY_MEMBER
-                                : NotJoinableReason.REJOIN_NOT_ALLOWED)
-                .orElse(null);
+        if (room.getStatus() == RoomStatus.EXPIRED) {
+            return NotJoinableReason.ROOM_EXPIRED;
+        }
+        if (memberCount >= room.getMaxCapacity()) {
+            return NotJoinableReason.ROOM_CAPACITY_EXCEEDED;
+        }
+        return userId == null ? NotJoinableReason.LOGIN_REQUIRED : null;
     }
 
     @Transactional(readOnly = true)
@@ -169,11 +188,16 @@ public class RoomService {
                 RoomStatus.SURVEYING, now, now.toLocalDate());
     }
 
-    /** D-DAY 최종 집계 대상 방을 찾는다. 조율 중(SURVEYING)이거나 최종 투표 중(REVIEWING)인 방이다. */
+    /**
+     * D-DAY 최종 집계 대상 방을 찾는다. 아직 확정되지 않은(SURVEYING·PLANNING·REVIEWING) 조율 방이다. 자유 방은 늘 PLANNING이고 확정
+     * 단계가 없어 뺀다.
+     */
     @Transactional(readOnly = true)
     public List<Long> findRoomIdsAtFinalTally(LocalDateTime now) {
         return roomRepository.findRoomIdsAtFinalTally(
-                List.of(RoomStatus.SURVEYING, RoomStatus.REVIEWING), now.toLocalDate());
+                RoomType.COORDINATED,
+                List.of(RoomStatus.SURVEYING, RoomStatus.PLANNING, RoomStatus.REVIEWING),
+                now.toLocalDate());
     }
 
     @Transactional(readOnly = true)

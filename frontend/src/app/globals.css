@@ -356,6 +356,7 @@ textarea.in { height: auto; padding: 12px 16px; resize: vertical; line-height: 1
 .pcard .meta { font-size: 13px; color: var(--ink-2); }
 .pcard .who { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
 .pcard .stamp { position: absolute; top: 10px; right: 10px; width: 36px; height: 36px; font-size: 13px; }
+.pcard .tag { height: 24px; padding: 0 10px; font-size: 12px; }
 
 /*
  * 여행 티켓. 사진 대신 비행기 표 윤곽으로 여행을 그린다.
@@ -514,10 +515,10 @@ textarea.memo-input { min-height: 4.5em; max-height: 16em; }
 .placeitem .place-del-hint { align-self: flex-end; margin-top: -6px; }
 
 /* 장소 자세히 보기의 멤버 표시. 위에 종류별 사람 수, 아래에 종류마다 이름을 모은다. 회색 바탕 없이 선과 글자색으로만 나눈다 */
-.react-sum { margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); }
-.react-n { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; min-width: 0; }
+.react-sum { margin: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); }
+.react-n { display: flex; flex-direction: column; gap: 2px; padding: 12px 10px; min-width: 0; }
 .react-n + .react-n { border-left: 1px solid var(--line); }
-.react-n dt { font-size: 13px; color: var(--ink-2); }
+.react-n dt { font-size: 12px; color: var(--ink-2); white-space: nowrap; }
 .react-n dd { margin: 0; font-size: 22px; line-height: 1.2; font-variant-numeric: tabular-nums; color: var(--ink); }
 .react-n.want dd { color: var(--accent); }
 .react-n.zero dd { color: var(--ink-2); }
@@ -529,6 +530,46 @@ textarea.memo-input { min-height: 4.5em; max-height: 16em; }
 .react-group li { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
 .placeitem .nm { font-size: 16px; }
 
+/* 조율 방 장소 후보의 응답 기한 · 미응답 처리 안내. 경보가 아닌 규칙 안내라 바탕 없이 얇은 선과 왼쪽 accent 막대로만 구분한다 */
+.dl-rule {
+  container-type: inline-size; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 14px 19px; border-radius: 14px;
+  box-shadow: inset 0 0 0 1px var(--line), inset 3px 0 0 var(--accent); color: var(--ink); text-align: left;
+}
+.dl-kicker { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--accent); }
+.dl-title { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.45; }
+.dl-title b { color: var(--accent); font-weight: 700; }
+.dl-sub { margin: -6px 0 0; }
+.dl-points { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+.dl-points li { position: relative; padding-left: 14px; }
+.dl-points li::before { content: ""; position: absolute; left: 2px; top: 0.62em; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+/* 목록 문장 안의 버튼 이름 등은 굵게 하지 않는다. 굵은 글씨는 제목·칸 이름만 */
+.dl-points b { color: var(--ink); font-weight: inherit; }
+.dl-phases {
+  list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); overflow: hidden;
+}
+.dl-phases li { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; min-width: 0; font-size: 12px; line-height: 1.4; color: var(--ink-2); }
+.dl-phases li + li { border-left: 1px solid var(--line); }
+.dl-phases .len { font-size: 14px; font-weight: 600; color: var(--ink); }
+.dl-phases li[aria-current="step"] { background: var(--accent-soft); color: var(--accent-strong); }
+.dl-phases li[aria-current="step"] .len { color: var(--accent); }
+.dl-phases li.past { opacity: 0.45; }
+.dl-now { align-self: flex-start; font-size: 11px; font-weight: 700; color: var(--accent); }
+@container (max-width: 560px) {
+  .dl-phases { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dl-phases li:nth-child(3) { border-left: 0; }
+  .dl-phases li:nth-child(n + 3) { border-top: 1px solid var(--line); }
+}
+.dl-foot { margin: 0; font-size: 12px; line-height: 1.5; color: var(--ink-2); }
+/* details는 브라우저에 따라 flex가 먹지 않아 간격을 margin으로 준다 */
+.dl-more > * + * { margin-top: 10px; }
+.dl-more summary { cursor: pointer; font-size: 13px; color: var(--ink-2); list-style: none; width: fit-content; }
+.dl-more summary::-webkit-details-marker { display: none; }
+.dl-more summary::before { content: "▸ "; color: var(--accent); }
+.dl-more[open] summary::before { content: "▾ "; }
+.dl-more summary:hover { color: var(--ink); }
+.dl-link { align-self: flex-start; text-decoration: none; }
+
 /* 옆 패널 */
 .with-panel { display: flex; gap: 20px; align-items: flex-start; }
 .panel {
@@ -538,11 +579,41 @@ textarea.memo-input { min-height: 4.5em; max-height: 16em; }
 .panel .p-top { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px 0; }
 .panel .p-body { padding: 16px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; }
 .panel .p-foot { padding: 12px 18px 16px; border-top: 1px solid var(--line); display: flex; gap: 8px; }
-.photo { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 14px; background: var(--sunk); display: block; }
 .cmt { display: flex; gap: 10px; align-items: flex-start; }
 .cmt .bub { background: var(--bg); border-radius: 14px; padding: 10px 12px; flex: 1; min-width: 0; font-size: 14px; }
 .cmt .bub .h { display: flex; gap: 8px; align-items: baseline; font-size: 13px; color: var(--ink-2); }
 .cmt .bub .h b { color: var(--ink); font-size: 14px; }
+
+/* 장소 찾기 결과 한 줄. 이름·종류·주소는 왼쪽, 지도 링크와 올리기는 오른쪽 */
+.place-search-item { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); min-width: 0; }
+.place-search-info { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.place-search-info > .small { overflow-wrap: anywhere; }
+.place-search-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.place-search-name b { overflow-wrap: anywhere; }
+.place-search-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.place-type-tag {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px;
+  font-size: 12px; color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line); white-space: nowrap;
+}
+.place-map-link { gap: 4px; padding: 0 8px; }
+.place-map-link svg { flex: none; }
+
+/* 장소 자세히 보기의 Google 지도 바로가기. 사진 대신 지도에서 사진·리뷰를 보게 한다 */
+.place-map-card {
+  display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; border-radius: 14px;
+  background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink);
+  font-size: 14px; text-decoration: none;
+}
+.place-map-card svg { flex: none; color: var(--ink-2); }
+.place-map-card:hover { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.place-map-card:hover svg { color: var(--accent); }
+.place-map-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+@media (max-width: 640px) {
+  .place-search-item { flex-wrap: wrap; gap: 8px; }
+  .place-search-info { flex-basis: 100%; }
+  .place-search-actions { width: 100%; justify-content: flex-end; }
+}
 
 /* 일정. 색·모서리·글꼴은 디자인 v4의 토큰을 쓰고, 하루 카드는 왼쪽 날짜 패널 대신 세로 시간 흐름으로 그린다 */
 /* 맨 위 최종 확정 카드. 일정 블록이 주인공이 되게 바닥에 가라앉힌다 */
@@ -940,7 +1011,8 @@ textarea.memo-input { min-height: 4.5em; max-height: 16em; }
 
 /* 휴대폰 */
 @media (max-width: 860px) {
-  .with-panel { flex-direction: column; }
+  /* flex-start로 두면 칸반이 내용 폭(칸 4개)만큼 늘어나 화면 밖으로 잘리고 옆으로 밀리지 않는다. 화면 폭에 맞춰야 칸반 안에서 가로로 넘어간다 */
+  .with-panel { flex-direction: column; align-items: stretch; }
   .panel { flex: none; width: 100%; position: static; max-height: none; }
 }
 @media (max-width: 760px) {
@@ -1006,6 +1078,10 @@ dialog.confirm[open] { animation: cf-pop 0.18s ease-out; }
   display: flex; flex-direction: column; gap: 4px;
   word-break: keep-all; text-wrap: pretty;
 }
+/* 안내가 여러 개라 머리말을 붙인 경우(방 만들기). 전부 분홍 굵은 글씨면 읽히지 않아서, 머리말만 칸 이름처럼 두고 본문은 보통 글씨로 쓴다 */
+.cf-notes:has(.cf-note-head) { gap: 12px; }
+.cf-note-head { display: block; color: var(--ink); font-size: 14px; font-weight: 600; }
+.cf-note-body { display: block; color: var(--ink); font-size: 14px; font-weight: 400; line-height: 1.55; }
 .cf-acts { display: flex; gap: 8px; margin-top: 14px; }
 .cf-acts .btn { flex: 1; }
 @media (prefers-reduced-motion: reduce) { dialog.confirm[open] { animation: none; } }
@@ -1097,4 +1173,90 @@ dialog.confirm[open] { animation: cf-pop 0.18s ease-out; }
 }
 
 /* 회색 바탕을 없앤 칸들의 경계. 선택자 무게가 0이라 고른 상태·끌기 중 테두리가 이긴다 */
-:where(.split-art, .tile, .chip, .opt, .col, .cmt .bub, .tl-card, .pool, .land-tile, .land-opt, .cf-day, .type-chosen, .photo) { box-shadow: inset 0 0 0 1px var(--line); }
+:where(.split-art, .tile, .chip, .opt, .col, .cmt .bub, .tl-card, .pool, .land-tile, .land-opt, .cf-day, .type-chosen) { box-shadow: inset 0 0 0 1px var(--line); }
+
+/* 상태 표시 아바타. 낸 사람은 분홍 체크, 아직인 사람은 회색 테두리 점을 아바타 오른쪽 아래에 붙인다. 상태 색 대신 메인 색만 쓴다 */
+.st-av { position: relative; display: inline-grid; flex: none; }
+.st-bd {
+  position: absolute; right: -3px; bottom: -3px; width: 14px; height: 14px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--accent); color: var(--surface); box-shadow: 0 0 0 2px var(--surface);
+}
+.st-bd svg { width: 9px; height: 9px; }
+.st-av .av.l + .st-bd { width: 17px; height: 17px; right: -2px; bottom: -2px; }
+.st-av .av.l + .st-bd svg { width: 11px; height: 11px; }
+.st-bd.w { background: var(--surface); color: var(--ink-2); box-shadow: inset 0 0 0 1.5px var(--ink-2), 0 0 0 2px var(--surface); }
+.st-bd.w::after { content: ""; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+.me-mark { color: var(--ink-2); font-size: 13px; font-weight: 400; margin-left: 2px; }
+
+/* 설문 제출 현황. 사람 수만큼 칸을 나눈 막대와, 낸 사람(실선·체크)과 아직인 사람(점선·점)을 모양으로 나눈 알약 */
+.sv { border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+.sv-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.sv-n { font-size: 14px; color: var(--ink-2); }
+.sv-n b { font-size: 20px; font-weight: 700; color: var(--ink); margin-right: 2px; }
+.sv-n b.all { color: var(--accent); }
+.sv-bar { display: flex; gap: 4px; }
+.sv-bar i { flex: 1; height: 6px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--line); transition: background 0.25s; }
+.sv-bar i.on { background: var(--accent); box-shadow: none; }
+.sv-pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.sv-pill {
+  display: inline-flex; align-items: center; gap: 10px; min-height: 42px; padding: 0 14px 0 7px; border-radius: 999px;
+  font-size: 14px; border: 1px solid var(--line); background: var(--surface); max-width: 100%;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+}
+.sv-pill-button {
+  display: inline-flex; align-items: center; gap: 10px; min-height: 42px; min-width: 0; max-width: 100%; box-sizing: border-box;
+  padding: 0 14px 0 7px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface);
+  color: inherit; font: inherit; cursor: pointer;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+}
+.sv-pill-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sv-pill-button.wait { border: 1.5px dashed var(--line); }
+.sv-pill-button:hover,
+.sv-pill-button.selected { border-style: solid; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.sv-pill-button.selected { background: var(--accent-soft); }
+.sv-pill .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-pill .sep { width: 1px; height: 14px; background: var(--line); flex: none; }
+.sv-pill .st { font-size: 13px; white-space: nowrap; }
+.sv-pill.done .st,
+.sv-pill-button.done .st { color: var(--accent); }
+.sv-pill.wait { border: 1.5px dashed var(--line); }
+.sv-pill.wait .nm,
+.sv-pill-button.wait .nm { color: var(--ink-2); }
+.sv-pill.wait .av { opacity: 0.7; }
+.sv-pill.wait .st,
+.sv-pill-button.wait .st { color: var(--ink-2); }
+.sv-pill.interactive { min-height: 0; min-width: 0; max-width: 100%; padding: 0; border: 0; background: transparent; }
+.sv-foot { margin: 0; font-size: 13px; color: var(--ink-2); }
+.sv-foot.mine { color: var(--accent); }
+.sv-foot.ok { color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .sv-bar i { transition: none; } }
+
+/* 여행 홈 멤버 카드의 설문 상태 줄. 설문 화면보다 한 단계 조용하게 글자 색과 작은 아이콘만 쓴다 */
+.st-line { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
+.st-line svg { width: 13px; height: 13px; flex: none; }
+.st-line.ok { color: var(--accent); }
+.st-line.w { color: var(--ink-2); }
+
+/* 안건 카드의 아직 투표 전인 사람 */
+.vote-pend { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 14px; border-top: 1px dashed var(--line); }
+.vote-pend .lb { font-size: 13px; color: var(--ink-2); min-width: 78px; }
+.vote-pend .names { font-size: 14px; }
+.vote-pend .mine { font-size: 13px; color: var(--accent); margin-left: auto; }
+.vote-pend .av.blank { background: transparent; box-shadow: inset 0 0 0 1.5px var(--line), 0 0 0 2px var(--surface); }
+.vote-pend .av.blank::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--line); }
+.vote-late { margin: 0; font-size: 12px; color: var(--ink-2); }
+
+/* 회원가입: 맞았을 때 표시와 이메일 오타 제안 */
+.f .help.ok { color: var(--ok); display: inline-flex; align-items: center; gap: 5px; }
+.f .help.ok svg { width: 13px; height: 13px; flex: none; }
+.in.good { box-shadow: inset 0 0 0 1.5px var(--ok); }
+.email-sug {
+  display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; align-self: flex-start; min-height: 36px;
+  padding: 4px 6px 4px 14px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--accent); font-size: 13px; color: var(--ink);
+}
+.email-sug em { font-style: normal; color: var(--accent); }
+.email-sug button {
+  min-height: 28px; padding: 0 12px; border-radius: 999px; border: 0; background: var(--accent); color: var(--on-accent);
+  font: inherit; font-size: 13px; cursor: pointer;
+}
+.email-sug button:hover { background: var(--accent-strong); }

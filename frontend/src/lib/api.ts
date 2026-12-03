@@ -118,6 +118,8 @@ export const api = {
   submitSurvey: (roomId: number | string, req: SubmitSurveyRequest) =>
     post<SubmitSurveyResponse>(`${room(roomId)}/survey`, req),
   mySurvey: (roomId: number | string) => get<SurveyMeResponse>(`${room(roomId)}/survey/me`),
+  memberSurvey: (roomId: number | string, memberId: number | string) =>
+    get<SurveyMeResponse>(`${room(roomId)}/survey/members/${memberId}`),
 
   // 같이 정하기
   agendas: (roomId: number | string) => get<AgendaListResponse>(`${room(roomId)}/agendas`),
@@ -140,6 +142,8 @@ export const api = {
     del<AgendaDetailResponse>(`${room(roomId)}/agendas/${agendaId}/options/${optionId}`),
   nextRound: (roomId: number | string, agendaId: number) =>
     post<AgendaDetailResponse>(`${room(roomId)}/agendas/${agendaId}/next-round`),
+  acceptAgenda: (roomId: number | string, agendaId: number) =>
+    post<AgendaDetailResponse>(`${room(roomId)}/agendas/${agendaId}/accept`),
   openFinalReview: (roomId: number | string) =>
     post<AgendaDetailResponse>(`${room(roomId)}/final-review`),
 
@@ -152,7 +156,7 @@ export const api = {
     get<PlaceBoardResponse>(`${room(roomId)}/place-candidates`),
   place: (roomId: number | string, placeId: number) =>
     get<PlaceDetailResponse>(`${room(roomId)}/place-candidates/${placeId}`),
-  react: (roomId: number | string, placeId: number, reaction: PlaceReactionType) =>
+  react: (roomId: number | string, placeId: number, reaction: Exclude<PlaceReactionType, "ABSTAIN">) =>
     put<PlaceDetailResponse>(`${room(roomId)}/place-candidates/${placeId}/reaction`, { reaction }),
   cancelReaction: (roomId: number | string, placeId: number) =>
     del<PlaceDetailResponse>(`${room(roomId)}/place-candidates/${placeId}/reaction`),
@@ -216,8 +220,9 @@ export const api = {
     del<void>(`${room(roomId)}/memo-categories/${categoryId}`),
   addMemo: (roomId: number | string, categoryId: number, content: string) =>
     post<MemoResponse>(`${room(roomId)}/memo-categories/${categoryId}/memos`, { content }),
-  updateMemo: (roomId: number | string, memoId: number, content: string) =>
-    patch<MemoResponse>(`${room(roomId)}/memos/${memoId}`, { content }),
+  // version은 고치기 시작할 때 본 메모의 버전. 그사이 다른 멤버가 고쳤으면 409 MEMO_VERSION_CONFLICT
+  updateMemo: (roomId: number | string, memoId: number, content: string, version: number) =>
+    patch<MemoResponse>(`${room(roomId)}/memos/${memoId}`, { content, version }),
   deleteMemo: (roomId: number | string, memoId: number) => del<void>(`${room(roomId)}/memos/${memoId}`),
 
   // 변경 이력

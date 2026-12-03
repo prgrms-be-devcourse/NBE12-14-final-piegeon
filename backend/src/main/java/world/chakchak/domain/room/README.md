@@ -37,7 +37,7 @@
 | 의견 기한 | 생성 + 3일 | 없음 (`null`) |
 | 합류할 때 설문 | 최종 확정 전이면 요구 | 요구하지 않음 |
 
-자유 방은 `PLANNING`에서 움직이지 않는다. 상태를 보고 동작하는 코드(설문 마감, 안건 기한, 출발일 집계, 일정 보드)는 방 종류를 몰라도 맞게 동작한다. 방 종류는 `Room.isCoordinated()`로만 확인한다.
+자유 방은 `PLANNING`에서 움직이지 않는다. 상태를 보고 동작하는 코드(설문 마감, 안건 기한, 일정 보드)는 방 종류를 몰라도 맞게 동작한다. 출발일 집계만은 `PLANNING`인 조율 방을 만료하므로 조율 방만 고른다. 방 종류는 `Room.isCoordinated()`로만 확인한다.
 
 ## 방의 진행 단계
 
@@ -48,9 +48,12 @@ stateDiagram-v2
     SURVEYING --> PLANNING: 예산·숙소·이동 강도 모두 결정
     SURVEYING --> EXPIRED: 의견 마감에 제출 0건, 또는 D-DAY까지 조율 실패
     PLANNING --> REVIEWING: 최종 확정 투표 열기
+    PLANNING --> EXPIRED: D-DAY까지 확정 못 함 (조율 방만)
     REVIEWING --> FINALIZED: 동의
     REVIEWING --> PLANNING: 반대 또는 미결
 ```
+
+출발일 00:00(D-DAY)이 되면 최종 집계가 남은 안건을 정한 뒤, 그래도 `FINALIZED`가 아닌 조율 방을 `EXPIRED`로 닫는다. D-DAY부터는 최종 확정 투표를 열 수 없어서(`AGENDA_DEADLINE_PASSED`), `PLANNING`에 남겨 두면 영영 확정할 수 없기 때문이다. 최종 투표를 한 번도 안 연 방, D-DAY 집계에서 반대·미결로 `PLANNING`에 돌아온 방, D-DAY 집계로 설문 조율이 막 끝난 방이 모두 여기에 해당한다. 자유 방은 확정 단계가 없어 출발일이 지나도 `PLANNING` 그대로다.
 
 `FINALIZED`와 `EXPIRED`는 읽기 전용이다. 상태를 바꾸는 메서드(`startPlanning`, `startReview`, `finalizePlan`, `returnToPlanning`, `expire`)는 바꾸기 전 상태를 스스로 확인한다. 호출하는 쪽이 방 잠금 안에서 상태를 이미 확인한 뒤에만 부르기 때문에, 여기서 상태가 어긋나면 그건 사용자 실수가 아니라 코드 버그다.
 

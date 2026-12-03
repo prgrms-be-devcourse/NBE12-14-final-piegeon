@@ -20,11 +20,16 @@ import world.chakchak.global.entity.BaseEntity;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Room extends BaseEntity {
 
+    public static final int DEFAULT_MAX_CAPACITY = 10;
+
     @Column(nullable = false, length = 50)
     private String name;
 
     @Column(nullable = false, length = 50)
     private String destination;
+
+    @Column(name = "max_capacity", nullable = false)
+    private int maxCapacity = DEFAULT_MAX_CAPACITY;
 
     @Column(name = "start_date", nullable = false)
     private LocalDate startDate;
@@ -72,7 +77,7 @@ public class Room extends BaseEntity {
     }
 
     /**
-     * 조율 방을 원하는 상태로 만든다. 의견 기한은 생성 시각 + 3일이다.
+     * 조율 방을 원하는 상태로 만든다. 의견 기한은 생성 시각 + 3일과 출발일 0시 중 이른 시각이다.
      *
      * <p>방 만들기 API는 {@link #create(String, String, LocalDate, LocalDate, String, RoomType, Clock)}를
      * 쓴다. 이 메서드는 상태를 직접 정해야 하는 테스트가 쓴다.
@@ -93,14 +98,14 @@ public class Room extends BaseEntity {
                 inviteCode,
                 RoomType.COORDINATED,
                 status,
-                LocalDateTime.now(clock).plusDays(3));
+                opinionDeadlineAt(startDate, clock));
     }
 
     /**
      * 방 종류에 맞는 처음 상태와 의견 기한으로 방을 만든다. (ADR 0002)
      *
-     * <p>조율 방은 설문부터 시작해서 SURVEYING이고 의견 기한은 생성 시각 + 3일이다. 조율 방이 아닌 방은 설문이 없어 바로 PLANNING이고 의견 기한이
-     * 없다(null). 의견 기한이 없으면 설문 마감 대상과 "설문 응답 없는 방" 정리 대상에서 빠진다.
+     * <p>조율 방은 설문부터 시작해서 SURVEYING이고 의견 기한은 생성 시각 + 3일과 출발일 0시 중 이른 시각이다. 조율 방이 아닌 방은 설문이 없어 바로
+     * PLANNING이고 의견 기한이 없다(null). 의견 기한이 없으면 설문 마감 대상과 "설문 응답 없는 방" 정리 대상에서 빠진다.
      */
     public static Room create(
             String name,
@@ -125,6 +130,13 @@ public class Room extends BaseEntity {
                 roomType,
                 RoomStatus.PLANNING,
                 null);
+    }
+
+    private static LocalDateTime opinionDeadlineAt(LocalDate startDate, Clock clock) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        return now.plusDays(3).isBefore(startDate.atStartOfDay())
+                ? now.plusDays(3)
+                : startDate.atStartOfDay();
     }
 
     /** 설문·안건 투표·장소 전원 동의·최종 확정 투표를 거치는 조율 방인지. 방 종류에 따른 규칙은 모두 이것으로 갈린다. */
@@ -192,9 +204,22 @@ public class Room extends BaseEntity {
         this.status = RoomStatus.PLANNING;
     }
 
-    /** D-DAY 최종 집계까지 설문 조율을 끝내지 못해 방이 만료된다. 이후 읽기 전용이다. (13-3) */
+    /**
+     * 출발일 00:00(D-DAY)까지 조율 방을 확정하지 못해 만료된다. 이후 읽기 전용이다. (13-3)
+     *
+     * <p>설문 조율을 끝내지 못한 SURVEYING 방과, 계획 단계에 머문 PLANNING 방이 대상이다. D-DAY부터는 최종 확정 투표를 열 수 없어 PLANNING
+     * 방을 그대로 두면 영영 확정할 수 없다. 자유 방은 확정 단계가 없어 만료되지 않는다.
+     */
     public void expire() {
-        requireStatus(RoomStatus.SURVEYING);
+        if (!isCoordinated() || (status != RoomStatus.SURVEYING && status != RoomStatus.PLANNING)) {
+            throw new IllegalStateException(
+                    "만료할 수 없는 방입니다: roomId="
+                            + getId()
+                            + ", roomType="
+                            + roomType
+                            + ", status="
+                            + status);
+        }
         this.status = RoomStatus.EXPIRED;
     }
 

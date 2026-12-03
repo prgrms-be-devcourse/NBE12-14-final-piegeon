@@ -25,4 +25,12 @@ public record PlaceCandidateItem(
         // 후보를 올린 멤버
         MemberRef suggestedBy,
         // 확정 시각. 미확정이면 null
-        LocalDateTime confirmedAt) {}
+        LocalDateTime confirmedAt,
+        // 미응답(ABSTAIN) 수 (남아 있는 멤버만)
+        long abstainCount,
+        // 투표 마감 시각. 자유 방이면 null
+        LocalDateTime votingDeadlineAt,
+        // 기한 만료 미응답 처리 시각. 처리 전이면 null
+        LocalDateTime deadlineProcessedAt,
+        // 지금 확정 버튼을 누를 수 있는지 (이미 확정됐으면 false)
+        boolean canConfirm) {}

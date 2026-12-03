@@ -9,6 +9,7 @@
 | GET | `/api/survey-options` | 설문 선택지 목록 (숙소 타입, 이동 강도, 선호 활동) |
 | POST | `/api/rooms/{roomId}/survey` | 설문 제출 |
 | GET | `/api/rooms/{roomId}/survey/me` | 내 설문 응답 |
+| GET | `/api/rooms/{roomId}/survey/members/{memberId}` | 설문 마감 뒤 특정 멤버의 제출 응답 조회 (요청자와 대상 모두 해당 방의 활동 멤버여야 함) |
 | GET | `/api/rooms/{roomId}/survey/report` | 설문 조율 리포트 (마감 뒤에만) |
 | GET | `/api/rooms/{roomId}/surveys/status` | 누가 냈는지, 마감까지 얼마나 남았는지 |
 
@@ -37,6 +38,10 @@
 ### 리포트는 "마감 전 답"과 "전체 답"을 나눠 쓴다
 
 예산·숙소·이동 강도의 분포와 만장일치 여부는 마감 시각까지 낸 답으로만 계산한다. 안건 선지가 그 답으로 만들어지기 때문이다. 선호 활동과 피하고 싶은 것은 늦게 낸 답까지 남아 있는 멤버 전원의 것을 보여 준다. 예산은 안건 선지와 똑같이 만원 단위로 반올림해서 센다. 그래서 1,226,000원과 1,234,000원은 같은 123만원으로 묶이고, 이 경우 투표 없이 결정된다.
+
+### 멤버 설문 응답은 마감 뒤에만 조회할 수 있다
+
+`GET /api/rooms/{roomId}/survey/members/{memberId}`는 `SurveyMeResponse` 형식으로 특정 멤버의 제출 응답을 돌려준다. 요청자와 조회 대상이 모두 해당 방의 활동 멤버여야 하며, 설문이 마감되지 않았으면 `SURVEY_NOT_CLOSED`, 대상이 아직 제출하지 않았으면 `SURVEY_NOT_FOUND`를 반환한다.
 
 ## 다른 패키지와의 관계
 

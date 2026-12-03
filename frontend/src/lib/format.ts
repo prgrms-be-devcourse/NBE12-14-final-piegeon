@@ -9,17 +9,19 @@ interface Parts {
   d: number;
   h: number;
   mi: number;
+  s: number;
 }
 
+// 초까지 읽는다. 초를 버리면 마감 59초 전에도 남은 시간이 0이 되어 "마감됐어요"로 보인다
 function parts(value: string): Parts {
   const [date, time = "00:00"] = value.split("T");
   const [y, mo, d] = date.split("-").map(Number);
-  const [h, mi] = time.split(":").map(Number);
-  return { y, mo, d, h: h || 0, mi: mi || 0 };
+  const [h, mi, s] = time.split(":").map(Number);
+  return { y, mo, d, h: h || 0, mi: mi || 0, s: Math.floor(s || 0) };
 }
 
 function toEpoch(p: Parts): number {
-  return Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi);
+  return Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi, p.s);
 }
 
 const kstFormatter = new Intl.DateTimeFormat("en-CA", {
@@ -99,10 +101,17 @@ export function dDay(start: string, end?: string): string {
   return "다녀왔어요";
 }
 
+// 자정은 "오전 12:00"으로 쓰면 낮 12시와 헷갈려서 "0시", "0시 18분"으로 쓴다
 function clock(p: Parts): string {
+  if (p.h === 0) return p.mi === 0 ? "0시" : `0시 ${p.mi}분`;
   const ampm = p.h < 12 ? "오전" : "오후";
   const h = p.h % 12 === 0 ? 12 : p.h % 12;
   return `${ampm} ${h}:${String(p.mi).padStart(2, "0")}`;
+}
+
+/** "오후 3:00", 자정이면 "0시" */
+export function clockLabel(value: string): string {
+  return clock(parts(value));
 }
 
 /** "11월 17일 (화) 오후 3:00" */

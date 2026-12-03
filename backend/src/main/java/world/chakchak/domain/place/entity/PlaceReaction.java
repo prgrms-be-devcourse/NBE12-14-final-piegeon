@@ -15,10 +15,10 @@ import world.chakchak.domain.room.entity.RoomMember;
 import world.chakchak.global.entity.BaseEntity;
 
 /**
- * 멤버 한 명이 장소 후보 하나에 남긴 반응(가고 싶어요 / 별로예요). (테이블 place_reaction, V11)
+ * 멤버 한 명이 장소 후보 하나에 남긴 반응(가고 싶어요 / 별로예요 / 미응답). (테이블 place_reaction, V11)
  *
- * <p>멤버당 후보 하나에 반응 1개다 (UNIQUE). 바꾸면 UPDATE, 취소하면 DELETE한다. 후보를 등록한 사람은 자동으로 WANT를 남긴다. 칸반 단계는 WANT
- * 수로 계산한다.
+ * <p>멤버당 후보 하나에 반응 1개다 (UNIQUE). 사용자가 직접 고를 수 있는 반응은 WANT와 NOPE뿐이며, ABSTAIN(미응답)은 투표 기한이 지난 후보에
+ * 스케줄러가 부여한다. 바꾸면 UPDATE, 취소하면 DELETE한다. 후보를 등록한 사람은 자동으로 WANT를 남긴다. 칸반 단계는 WANT 수로 계산한다.
  */
 @Entity
 @Table(name = "place_reaction")

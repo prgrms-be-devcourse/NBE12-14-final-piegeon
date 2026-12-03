@@ -1,6 +1,7 @@
 package world.chakchak.domain.place.service;
 
 import java.time.Clock;
+import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
@@ -25,6 +26,7 @@ import world.chakchak.domain.comment.dto.CommentRequest;
 import world.chakchak.domain.comment.dto.CommentResponse;
 import world.chakchak.domain.comment.service.CommentService;
 import world.chakchak.domain.place.dto.GooglePlace;
+import world.chakchak.domain.place.dto.MajorityNotReachedData;
 import world.chakchak.domain.place.dto.MemberRef;
 import world.chakchak.domain.place.dto.NotFullyAgreedData;
 import world.chakchak.domain.place.dto.PlaceAlreadyRegisteredData;
@@ -51,10 +53,7 @@ import world.chakchak.domain.schedule.service.ScheduleDayService;
 import world.chakchak.global.error.BusinessException;
 import world.chakchak.global.error.CommonErrorCode;
 
-/**
- * 장소 후보 기능. (P-02 등록, P-03 칸반 보드, P-04, P-05 반응, P-06 확정, P-07 삭제, P-08, P-09 장소 코멘트, P-10 상세, P-11
- * 사진)
- */
+/** 장소 후보 기능. (P-02 등록, P-03 칸반 보드, P-04, P-05 반응, P-06 확정, P-07 삭제, P-08, P-09 장소 코멘트, P-10 상세) */
 @Service
 @RequiredArgsConstructor
 public class PlaceCandidateService {
@@ -160,6 +159,8 @@ public class PlaceCandidateService {
 
         requireRoomForCandidate(room, place.googlePlaceId());
 
+        LocalDateTime votingDeadlineAt =
+                PlaceCandidate.calculateVotingDeadline(room, LocalDateTime.now(clock));
         PlaceCandidate candidate =
                 placeCandidateRepository.save(
                         PlaceCandidate.create(
@@ -169,8 +170,11 @@ public class PlaceCandidateService {
                                 place.placeType(),
                                 place.address(),
                                 place.googleMapsUrl(),
-                                place.photoName(),
-                                member));
+                                // Place Photos API 과금 방지를 위해 사진을 저장하지 않는다(photo_name 컬럼은 무중단 유지를 위해
+                                // nullable로 둔다)
+                                null,
+                                member,
+                                votingDeadlineAt));
         placeReactionRepository.save(
                 PlaceReaction.create(candidate, member, PlaceReactionType.WANT));
         // 조율 방이 아닌 방은 동의 절차가 없다. 올린 순간 확정이다
@@ -208,7 +212,11 @@ public class PlaceCandidateService {
                 0,
                 List.of(),
                 me,
-                candidate.getConfirmedAt());
+                candidate.getConfirmedAt(),
+                0,
+                candidate.getVotingDeadlineAt(),
+                candidate.getDeadlineProcessedAt(),
+                candidate.canConfirm(1, 0, activeMemberCount));
     }
 
     /**
@@ -227,6 +235,7 @@ public class PlaceCandidateService {
         // 후보 id -> 그 반응을 누른 멤버들. 아무도 안 누른 후보는 맵에 없다
         Map<Long, List<MemberRef>> agreedByPlace = membersByPlace(room, PlaceReactionType.WANT);
         Map<Long, List<MemberRef>> nopedByPlace = membersByPlace(room, PlaceReactionType.NOPE);
+        Map<Long, Long> abstainCountByPlace = abstainCountsByPlace(room);
 
         List<PlaceCandidateItem> candidates =
                 placeCandidateRepository.findAllByRoom(room).stream()
@@ -235,6 +244,7 @@ public class PlaceCandidateService {
                                         candidate,
                                         agreedByPlace.getOrDefault(candidate.getId(), List.of()),
                                         nopedByPlace.getOrDefault(candidate.getId(), List.of()),
+                                        abstainCountByPlace.getOrDefault(candidate.getId(), 0L),
                                         activeMemberCount))
                         .sorted(BOARD_ORDER)
                         .toList();
@@ -259,15 +269,19 @@ public class PlaceCandidateService {
     /**
      * 상세 화면의 "나는 여기" 버튼. 가고 싶어요나 별로예요를 누른다. 이미 누른 게 있으면 바꾼다. (P-04)
      *
-     * <p>같은 버튼을 다시 보내면 아무것도 바뀌지 않는다. 응답은 상세와 같은 모양이라 화면을 바로 갱신할 수 있다.
+     * <p>같은 버튼을 다시 보내면 아무것도 바뀌지 않는다. 사용자가 직접 고를 수 없는 반응(ABSTAIN 등)이나 null은 막는다. 응답은 상세와 같은 모양이라 화면을
+     * 바로 갱신할 수 있다.
      *
-     * @throws BusinessException 방이 없으면 ROOM_NOT_FOUND, 활동 멤버가 아니면 FORBIDDEN, 없거나 다른 방의 후보면
-     *     PLACE_CANDIDATE_NOT_FOUND, 방이 PLANNING이 아니면 INVALID_STATUS, 확정된 후보면
-     *     PLACE_ALREADY_CONFIRMED
+     * @throws BusinessException reaction이 null이거나 사용자 선택 불가 값이면 INVALID_PLACE_REACTION, 방이 없으면
+     *     ROOM_NOT_FOUND, 활동 멤버가 아니면 FORBIDDEN, 없거나 다른 방의 후보면 PLACE_CANDIDATE_NOT_FOUND, 방이
+     *     PLANNING이 아니면 INVALID_STATUS, 확정된 후보면 PLACE_ALREADY_CONFIRMED
      */
     @Transactional
     public PlaceDetailResponse react(
             Long roomId, Long placeId, Long userId, PlaceReactionType reaction) {
+        if (reaction == null || !reaction.isUserSelectable()) {
+            throw new BusinessException(PlaceErrorCode.INVALID_PLACE_REACTION);
+        }
         // 반드시 첫 쿼리. 두 사람이 동시에 눌러도 칸 계산과 이력이 한 사람씩 차례로 처리된다
         Room room = roomService.getForUpdate(roomId);
         RoomMember me = roomMemberService.getActiveMember(roomId, userId);
@@ -311,12 +325,16 @@ public class PlaceCandidateService {
     }
 
     /**
-     * 다 같이 가고 싶어요 칸의 "확정하기" 버튼. 방에 남아 있는 사람 전원이 가고 싶어요를 누른 장소만 확정된다. (P-06)
+     * 장소 후보의 "확정하기" 버튼. 미응답 처리 전에는 방에 남아 있는 사람 전원이 가고 싶어요를 눌러야 확정되고, 기한이 지나 미응답 처리된 뒤에는
+     * 미응답(ABSTAIN)을 제외한 실제 응답자(WANT + NOPE)가 최소 2명(1인 방은 1명) 이상이면서 응답자의 과반수 초과(WANT * 2 >
+     * respondedCount)가 가고 싶어요를 눌렀을 때 확정된다. (P-06)
      *
      * <p>이미 확정된 장소면 아무것도 바꾸지 않고 같은 응답을 돌려준다.
      *
      * @throws BusinessException 방이 없으면 ROOM_NOT_FOUND, 활동 멤버가 아니면 FORBIDDEN, 방이 PLANNING이 아니면
-     *     INVALID_STATUS, 없거나 다른 방의 후보면 PLACE_CANDIDATE_NOT_FOUND, 아직 전원이 누르지 않았으면 NOT_FULLY_AGREED
+     *     INVALID_STATUS, 없거나 다른 방의 후보면 PLACE_CANDIDATE_NOT_FOUND, 미응답 처리 전에 전원이 누르지 않았으면
+     *     NOT_FULLY_AGREED, 미응답 처리 후 최소 응답자 수 미만이면 INSUFFICIENT_RESPONDERS, 응답자 과반수 초과를 넘기지 못했으면
+     *     MAJORITY_NOT_REACHED
      */
     @Transactional
     public PlaceConfirmResponse confirm(Long roomId, Long placeId, Long userId) {
@@ -334,14 +352,31 @@ public class PlaceCandidateService {
         }
 
         // 나간 사람은 누른 수에도 인원에도 들어가지 않는다
-        long agreeCount =
+        long activeMemberCount = roomMemberService.countActiveMembers(roomId);
+        long wantCount =
                 placeReactionRepository.countByPlaceCandidateAndReactionAndMember_LeftAtIsNull(
                         candidate, PlaceReactionType.WANT);
-        long activeMemberCount = roomMemberService.countActiveMembers(roomId);
-        if (agreeCount < activeMemberCount) {
-            throw new BusinessException(
-                    PlaceErrorCode.NOT_FULLY_AGREED,
-                    new NotFullyAgreedData(agreeCount, activeMemberCount));
+        if (candidate.isDeadlineProcessed()) {
+            long nopeCount =
+                    placeReactionRepository.countByPlaceCandidateAndReactionAndMember_LeftAtIsNull(
+                            candidate, PlaceReactionType.NOPE);
+            long respondedCount = wantCount + nopeCount;
+            long minResponders = PlaceCandidate.minRespondersFor(activeMemberCount);
+            if (!candidate.canConfirm(wantCount, nopeCount, activeMemberCount)) {
+                PlaceErrorCode errorCode =
+                        respondedCount < minResponders
+                                ? PlaceErrorCode.INSUFFICIENT_RESPONDERS
+                                : PlaceErrorCode.MAJORITY_NOT_REACHED;
+                throw new BusinessException(
+                        errorCode,
+                        new MajorityNotReachedData(wantCount, respondedCount, minResponders));
+            }
+        } else {
+            if (!candidate.canConfirm(wantCount, 0, activeMemberCount)) {
+                throw new BusinessException(
+                        PlaceErrorCode.NOT_FULLY_AGREED,
+                        new NotFullyAgreedData(wantCount, activeMemberCount));
+            }
         }
 
         // save를 부르지 않아도 트랜잭션이 끝날 때 바뀐 confirmed_at이 저장된다
@@ -391,32 +426,6 @@ public class PlaceCandidateService {
                 EventKind.PLACE_DELETED,
                 ActionStatus.DELETE,
                 candidate.getName() + ": 삭제됐어요");
-    }
-
-    /**
-     * 장소 사진의 Google 주소. controller가 이 주소로 302 리다이렉트한다. (P-11)
-     *
-     * <p>@Transactional을 붙이지 않는다. 등록과 같은 이유로, Google을 기다리는 동안 DB 연결을 잡고 있지 않으려고 멤버·후보 확인만
-     * TransactionTemplate으로 묶고 Google은 그 밖에서 부른다.
-     *
-     * @throws BusinessException 방이 없으면 ROOM_NOT_FOUND, 활동 멤버가 아니면 FORBIDDEN, 없거나 다른 방의 후보면
-     *     PLACE_CANDIDATE_NOT_FOUND, 저장된 사진이 없거나 Google에서 사라졌으면 PLACE_PHOTO_NOT_FOUND, Google 오류면
-     *     PLACES_API_ERROR
-     */
-    public String getPhotoUri(Long roomId, Long placeId, Long userId) {
-        TransactionTemplate readOnly = new TransactionTemplate(transactionManager);
-        readOnly.setReadOnly(true);
-        String photoName =
-                readOnly.execute(status -> {
-                    roomMemberService.getActiveMember(roomId, userId);
-                    return getCandidateInRoom(roomId, placeId).getPhotoName();
-                });
-        if (photoName == null) {
-            throw new BusinessException(PlaceErrorCode.PLACE_PHOTO_NOT_FOUND);
-        }
-        return placeSearchClient
-                .findPhotoUri(photoName)
-                .orElseThrow(() -> new BusinessException(PlaceErrorCode.PLACE_PHOTO_NOT_FOUND));
     }
 
     /** 장소 후보 코멘트 목록, 오래된 순. (P-08) */
@@ -483,12 +492,9 @@ public class PlaceCandidateService {
                         })
                         .toList();
 
-        long agreeCount =
-                reactions.stream()
-                        .filter(reaction ->
-                                reaction.reaction() != null
-                                        && reaction.reaction().value() == PlaceReactionType.WANT)
-                        .count();
+        long agreeCount = countReactions(reactions, PlaceReactionType.WANT);
+        long nopeCount = countReactions(reactions, PlaceReactionType.NOPE);
+        long abstainCount = countReactions(reactions, PlaceReactionType.ABSTAIN);
         long activeMemberCount = reactions.size();
 
         return new PlaceDetailResponse(
@@ -499,7 +505,6 @@ public class PlaceCandidateService {
                         PlaceCategory.fromGoogleType(candidate.getPlaceType())),
                 candidate.getAddress(),
                 candidate.getGoogleMapsUrl(),
-                photoUrlOf(roomId, candidate),
                 PlaceStage.of(candidate.isConfirmed(), agreeCount, activeMemberCount),
                 agreeCount,
                 activeMemberCount,
@@ -507,15 +512,19 @@ public class PlaceCandidateService {
                 candidate.getCreatedAt(),
                 candidate.getConfirmedAt(),
                 reactions,
-                commentService.countOnPlace(candidate.getId()));
+                commentService.countOnPlace(candidate.getId()),
+                abstainCount,
+                candidate.getVotingDeadlineAt(),
+                candidate.getDeadlineProcessedAt(),
+                candidate.canConfirm(agreeCount, nopeCount, activeMemberCount));
     }
 
-    // 사진 API 주소. 저장된 사진이 없으면 null이라 프론트가 빈 사진 자리를 그린다
-    private String photoUrlOf(Long roomId, PlaceCandidate candidate) {
-        if (candidate.getPhotoName() == null) {
-            return null;
-        }
-        return "/api/rooms/" + roomId + "/place-candidates/" + candidate.getId() + "/photo";
+    private long countReactions(
+            List<PlaceDetailResponse.MemberReaction> reactions, PlaceReactionType type) {
+        return reactions.stream()
+                .filter(reaction ->
+                        reaction.reaction() != null && reaction.reaction().value() == type)
+                .count();
     }
 
     // 반응과 삭제는 일정 조율(PLANNING) 중에, 아직 확정 안 된 후보에만 할 수 있다. 잠금 안에서 확인한다.
@@ -612,11 +621,23 @@ public class PlaceCandidateService {
                                         Collectors.toList())));
     }
 
+    // 방의 후보별 미응답(ABSTAIN) 수. 나간 멤버의 반응은 뺀다. 집계 SELECT 1번
+    private Map<Long, Long> abstainCountsByPlace(Room room) {
+        return placeReactionRepository
+                .countActiveByRoomAndReaction(room, PlaceReactionType.ABSTAIN)
+                .stream()
+                .collect(
+                        Collectors.toMap(
+                                PlaceReactionRepository.PlaceReactionCount::getPlaceId,
+                                PlaceReactionRepository.PlaceReactionCount::getCount));
+    }
+
     // 칸반 카드 하나. 칸은 저장하지 않고 지금 인원으로 계산한다 (명세 8-1). 칸은 가고 싶어요로만 정한다
     private PlaceCandidateItem toItem(
             PlaceCandidate candidate,
             List<MemberRef> agreedBy,
             List<MemberRef> nopedBy,
+            long abstainCount,
             long activeMemberCount) {
         return new PlaceCandidateItem(
                 candidate.getId(),
@@ -632,7 +653,11 @@ public class PlaceCandidateService {
                 nopedBy.size(),
                 nopedBy,
                 toMemberRef(candidate.getSuggestedBy()),
-                candidate.getConfirmedAt());
+                candidate.getConfirmedAt(),
+                abstainCount,
+                candidate.getVotingDeadlineAt(),
+                candidate.getDeadlineProcessedAt(),
+                candidate.canConfirm(agreedBy.size(), nopedBy.size(), activeMemberCount));
     }
 
     // user는 지연 로딩이지만 조회 쿼리에서 @EntityGraph로 함께 가져와서 SELECT가 더 나가지 않는다

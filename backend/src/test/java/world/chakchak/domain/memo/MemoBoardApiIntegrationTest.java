@@ -188,7 +188,7 @@ class MemoBoardApiIntegrationTest {
                         send(
                                 "PATCH",
                                 "/api/rooms/" + room.id() + "/memos/" + memoId,
-                                "{\"content\":\"여권과 충전기\"}",
+                                "{\"content\":\"여권과 충전기\",\"version\":0}",
                                 member);
 
                 assertThat(renamed.statusCode()).isEqualTo(200);
@@ -197,6 +197,7 @@ class MemoBoardApiIntegrationTest {
                 assertThat(updated.statusCode()).isEqualTo(200);
                 assertThat(code(updated)).isEqualTo("MEMO_UPDATED");
                 assertThat(data(updated).path("content").stringValue()).isEqualTo("여권과 충전기");
+                assertThat(data(updated).path("version").longValue()).isEqualTo(1);
             }
         }
 
@@ -226,13 +227,77 @@ class MemoBoardApiIntegrationTest {
                         send(
                                 "PATCH",
                                 "/api/rooms/" + room.id() + "/memos/" + otherMemo,
-                                "{\"content\":\"바꿈\"}",
+                                "{\"content\":\"바꿈\",\"version\":0}",
                                 owner);
 
                 assertThat(category.statusCode()).isEqualTo(404);
                 assertThat(code(category)).isEqualTo("MEMO_CATEGORY_NOT_FOUND");
                 assertThat(memo.statusCode()).isEqualTo(404);
                 assertThat(code(memo)).isEqualTo("MEMO_NOT_FOUND");
+            }
+
+            @Test
+            @DisplayName(
+                    "두 멤버가 같은 버전을 보고 고치면 나중에 저장한 쪽은 409 MEMO_VERSION_CONFLICT와 지금 버전을 받고 앞사람 글이 남는다")
+            void rejectsStaleVersion() throws Exception {
+                String owner = login("민수");
+                Room room = createRoom(owner, "FREE");
+                String member = login("지영");
+                join(room, member);
+                long categoryId =
+                        data(addCategory(room, "준비물", owner)).path("categoryId").longValue();
+                JsonNode seen = data(addMemo(room, categoryId, "여권", owner));
+                long memoId = seen.path("memoId").longValue();
+                long seenVersion = seen.path("version").longValue();
+                String path = "/api/rooms/" + room.id() + "/memos/" + memoId;
+
+                HttpResponse<String> first =
+                        send(
+                                "PATCH",
+                                path,
+                                "{\"content\":\"여권과 충전기\",\"version\":" + seenVersion + "}",
+                                member);
+                HttpResponse<String> second =
+                        send(
+                                "PATCH",
+                                path,
+                                "{\"content\":\"여권과 우산\",\"version\":" + seenVersion + "}",
+                                owner);
+
+                assertThat(first.statusCode()).isEqualTo(200);
+                assertThat(second.statusCode()).isEqualTo(409);
+                assertThat(code(second)).isEqualTo("MEMO_VERSION_CONFLICT");
+                assertThat(data(second).path("memoId").longValue()).isEqualTo(memoId);
+                assertThat(data(second).path("currentVersion").longValue()).isEqualTo(1);
+                JsonNode onBoard =
+                        data(send("GET", boardPath(room), null, owner))
+                                .path("categories")
+                                .get(0)
+                                .path("memos")
+                                .get(0);
+                assertThat(onBoard.path("content").stringValue()).isEqualTo("여권과 충전기");
+                assertThat(onBoard.path("version").longValue()).isEqualTo(1);
+            }
+
+            @Test
+            @DisplayName("메모를 고칠 때 version을 보내지 않으면 400 INVALID_INPUT이다")
+            void rejectsMissingVersion() throws Exception {
+                String owner = login("민수");
+                Room room = createRoom(owner, "FREE");
+                long categoryId =
+                        data(addCategory(room, "준비물", owner)).path("categoryId").longValue();
+                long memoId =
+                        data(addMemo(room, categoryId, "여권", owner)).path("memoId").longValue();
+
+                HttpResponse<String> response =
+                        send(
+                                "PATCH",
+                                "/api/rooms/" + room.id() + "/memos/" + memoId,
+                                "{\"content\":\"여권과 충전기\"}",
+                                owner);
+
+                assertThat(response.statusCode()).isEqualTo(400);
+                assertThat(code(response)).isEqualTo("INVALID_INPUT");
             }
         }
     }

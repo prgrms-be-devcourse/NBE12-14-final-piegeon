@@ -11,9 +11,9 @@ public record GooglePlace(
         String name,
         // 주소 (Google formattedAddress)
         String address,
-        // 장소 종류 (Google primaryType, 예: market)
+        // 장소 종류 코드 (Google primaryType, 예: market)
         String placeType,
-        // 구글 지도 링크 (Google googleMapsUri). 상세 조회에서만 받고, 검색 결과에서는 null
-        String googleMapsUrl,
-        // 첫 번째 사진 이름 (Google photos[0].name). 사진이 없거나 검색 결과면 null
-        String photoName) {}
+        // 장소 종류 한글 이름 (Google primaryTypeDisplayName.text, 예: 시장, 역사적 명소)
+        String placeTypeLabel,
+        // 구글 지도 링크 (Google googleMapsUri). 검색·상세 조회 모두에서 받아 사진·리뷰 확인용으로 제공한다
+        String googleMapsUrl) {}

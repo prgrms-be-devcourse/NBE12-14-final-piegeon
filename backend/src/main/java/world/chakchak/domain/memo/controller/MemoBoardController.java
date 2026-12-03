@@ -20,6 +20,7 @@ import world.chakchak.domain.memo.dto.MemoCategoryRequest;
 import world.chakchak.domain.memo.dto.MemoCategoryResponse;
 import world.chakchak.domain.memo.dto.MemoRequest;
 import world.chakchak.domain.memo.dto.MemoResponse;
+import world.chakchak.domain.memo.dto.UpdateMemoRequest;
 import world.chakchak.domain.memo.service.MemoBoardService;
 import world.chakchak.global.response.ApiResponse;
 import world.chakchak.global.security.LoginUser;
@@ -89,15 +90,20 @@ public class MemoBoardController {
                 .body(ApiResponse.success("MEMO_CREATED", response));
     }
 
-    @Operation(summary = "메모 내용 수정", description = "다른 멤버가 쓴 메모도 고칠 수 있다.")
+    @Operation(
+            summary = "메모 내용 수정",
+            description =
+                    "다른 멤버가 쓴 메모도 고칠 수 있다. 고치기 시작할 때 받은 version을 함께 보내고, 그사이 다른 멤버가 먼저 고쳤으면 409"
+                            + " MEMO_VERSION_CONFLICT와 지금 버전을 돌려준다.")
     @PatchMapping("/memos/{memoId}")
     public ResponseEntity<ApiResponse<MemoResponse>> updateMemo(
             @PathVariable Long roomId,
             @PathVariable Long memoId,
             @AuthenticationPrincipal LoginUser loginUser,
-            @Valid @RequestBody MemoRequest request) {
+            @Valid @RequestBody UpdateMemoRequest request) {
         MemoResponse response =
-                memoBoardService.updateMemo(roomId, memoId, loginUser.userId(), request.content());
+                memoBoardService.updateMemo(
+                        roomId, memoId, loginUser.userId(), request.content(), request.version());
         return ResponseEntity.ok(ApiResponse.success("MEMO_UPDATED", response));
     }
 

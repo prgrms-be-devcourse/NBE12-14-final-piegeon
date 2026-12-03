@@ -221,6 +221,35 @@ class AgendaSseIntegrationTest {
                                         room.getId()))
                         .isZero();
             }
+
+            @Test
+            @DisplayName(
+                    "D-DAY까지 확정하지 못한 PLANNING 조율 방이 만료되면 같은 방 멤버에게 id 없는 room.status_changed가 가고 활동 기록은 남지 않는다")
+            void streamsPlanningRoomExpired() throws Exception {
+                Room room = saveRoom(LocalDate.now(clock));
+                jdbcTemplate.update(
+                        "update plan_room set status = 'PLANNING' where id = ?", room.getId());
+                join(room, jieun);
+
+                try (SseReader reader = new SseReader(openStream(room, jieunCookie).body())) {
+                    assertThat(reader.readEvent()).contains("event:connected");
+
+                    agendaService.runFinalTally(room.getId());
+
+                    String expired = reader.readEvent();
+                    assertThat(expired)
+                            .contains("event:room.status_changed")
+                            .contains("\"status\":\"EXPIRED\"");
+                    assertThat(hasSseId(expired)).isFalse();
+                }
+
+                assertThat(
+                                jdbcTemplate.queryForObject(
+                                        "select count(*) from change_log where plan_room_id = ?",
+                                        Long.class,
+                                        room.getId()))
+                        .isZero();
+            }
         }
     }
 
