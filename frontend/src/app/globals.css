@@ -531,6 +531,9 @@ textarea.memo-input { min-height: 4.5em; max-height: 16em; }
 /* 일정에 들어 있어 지울 수 없는 곳. 버튼은 흐리게 두고 이유는 밑에 한 줄로 적는다 */
 .placeitem .place-del:disabled { opacity: 0.3; }
 .placeitem .place-del-hint { align-self: flex-end; margin-top: -6px; }
+/* 이모지를 길게 이어 붙인 이름은 끊을 곳이 없어 카드 밖으로 밀려난다. 어디서든 줄을 바꿔 칸 안에 둔다 */
+.placeitem { min-width: 0; }
+.placeitem .place-by { min-width: 0; overflow-wrap: anywhere; }
 
 /* 장소 자세히 보기의 멤버 표시. 위에 종류별 사람 수, 아래에 종류마다 이름을 모은다. 회색 바탕 없이 선과 글자색으로만 나눈다 */
 .react-sum { margin: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); }
@@ -789,7 +792,7 @@ textarea.memo-input { min-height: 4.5em; max-height: 16em; }
 /* 보기 방식 고르기 (하루씩 / 전체) */
 .viewsw { display: inline-flex; gap: 2px; padding: 3px; border-radius: 14px; background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
 .viewsw button { min-height: 38px; padding: 0 16px; border: 0; border-radius: 11px; background: transparent; color: var(--ink-2); font-family: inherit; font-size: 14px; cursor: pointer; }
-.viewsw button[aria-pressed="true"] { background: var(--surface); color: var(--accent); box-shadow: inset 0 0 0 1px var(--ink); }
+.viewsw button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
 
 /* 전체 보기: 모든 날을 칸으로 나란히 놓고 보기만 한다. 날이 많으면 옆으로 넘긴다 */
 .allboard { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(248px, 1fr); gap: 12px; align-items: stretch; overflow-x: auto; padding-bottom: 8px; scroll-snap-type: x proximity; }
@@ -1097,6 +1100,8 @@ dialog.confirm {
   border-radius: 22px; background: var(--surface); color: var(--ink);
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.22);
 }
+/* 열릴 때 확인창 자체에 초점을 두므로, 창 전체에 초점 테두리를 그리지 않는다 */
+dialog.confirm:focus { outline: none; }
 dialog.confirm::backdrop { background: rgba(12, 12, 15, 0.42); backdrop-filter: blur(3px); }
 dialog.confirm[open] { animation: cf-pop 0.18s ease-out; }
 @keyframes cf-pop { from { opacity: 0; transform: translateY(10px) scale(0.98); } }
