@@ -70,6 +70,15 @@ export default function SchedulePage() {
   const placeWord = coordinated ? "확정된 곳" : "올린 곳";
   const [dayIndex, setDayIndex] = useState(1);
   const [notice, setNotice] = useState<{ kind: "err" | "warn" | "ok"; text: React.ReactNode } | null>(null);
+  // 손가락이나 마우스가 올라가 있거나 초점이 들어간 안내. 그동안은 저절로 닫지 않는다.
+  // 안내 객체로 기억해서, 다음 안내가 오면 자동으로 풀린다(안내가 사라질 때 떠나는 이벤트가 안 올 수 있다)
+  const [heldNotice, setHeldNotice] = useState<typeof notice>(null);
+  // 잘 끝났다는 안내는 5초 뒤 저절로 닫는다. 오류와 주의 안내는 읽고 직접 닫을 때까지 둔다
+  useEffect(() => {
+    if (notice?.kind !== "ok" || heldNotice === notice) return;
+    const t = setTimeout(() => setNotice(null), 5000);
+    return () => clearTimeout(t);
+  }, [notice, heldNotice]);
   const [busy, setBusy] = useState(false);
   const { confirm, dialog } = useConfirm();
   // 고치는 상태로 열린 블록. 한 번에 하나만 연다
@@ -595,7 +604,13 @@ export default function SchedulePage() {
           자리는 늘 만들어 두고 글만 바꾼다. 안내가 생길 때 자리째 새로 만들면 스크린 리더가 못 읽는 경우가 있다 */}
       <div className={`notice-stick${drag ? " dragging" : ""}`} aria-live={notice?.kind === "err" ? "assertive" : "polite"}>
         {notice && (
-          <div className={`notice ${notice.kind}`}>
+          <div
+            className={`notice ${notice.kind}`}
+            onPointerEnter={() => setHeldNotice(notice)}
+            onPointerLeave={() => setHeldNotice(null)}
+            onFocus={() => setHeldNotice(notice)}
+            onBlur={() => setHeldNotice(null)}
+          >
             <span>{notice.text}</span>
             <button type="button" className="notice-close" onClick={() => setNotice(null)}>
               닫기
@@ -1239,34 +1254,14 @@ function SlotEditor({
         </p>
       )}
       <div className="row" style={{ alignItems: "flex-end" }}>
-        <label className="f tm-field">
-          <span className="lb small lb-row">
-            <span>시간 (없어도 돼요)</span>
-            {/* 휴대폰의 시간 고르기에는 비우는 방법이 없는 경우가 있다 */}
-            {time && (
-              <button
-                type="button"
-                className="linkbtn"
-                onClick={() => {
-                  setTime("");
-                  setTouched((t) => ({ ...t, time: true }));
-                }}
-              >
-                지우기
-              </button>
-            )}
-          </span>
-          <input
-            ref={timeRef}
-            className="in"
-            type="time"
-            value={time}
-            onChange={(e) => {
-              setTime(e.target.value);
-              setTouched((t) => ({ ...t, time: true }));
-            }}
-          />
-        </label>
+        <TimeField
+          inputRef={timeRef}
+          value={time}
+          onChange={(v) => {
+            setTime(v);
+            setTouched((t) => ({ ...t, time: true }));
+          }}
+        />
         <label className="f grow" style={{ minWidth: 200 }}>
           <span className="lb small">메모 (없어도 돼요)</span>
           <input
@@ -1396,17 +1391,7 @@ function AddItem({
             </select>
           </label>
         )}
-        <label className="f">
-          <span className="lb small lb-row">
-            <span>시간 (없어도 돼요)</span>
-            {time && (
-              <button type="button" className="linkbtn" onClick={() => setTime("")}>
-                지우기
-              </button>
-            )}
-          </span>
-          <input className="in" type="time" value={time} onChange={(e) => setTime(e.target.value)} />
-        </label>
+        <TimeField value={time} onChange={setTime} />
         <label className="f">
           <span className="lb small">메모 (없어도 돼요)</span>
           <input className="in" maxLength={200} value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="예: 점심, 예약 12시" />
@@ -1458,5 +1443,53 @@ function HeadHelp({ label, children }: { label: string; children: React.ReactNod
         {children}
       </span>
     </span>
+  );
+}
+
+/**
+ * 일정 블록의 시간 칸. 휴대폰의 시간 고르기에는 비우는 방법이 없는 경우가 있어 '지우기'를 따로 둔다.
+ * 지우기 버튼은 label 밖에 둔다. label 안에 버튼이 있으면 '시간' 글자만 눌러도 지우기가 눌린다.
+ * 휴대폰은 빈 시간 칸에 아무것도 그리지 않아서, 비어 있을 때 누르라는 안내를 칸 안에 겹쳐 보여 준다
+ */
+function TimeField({
+  value,
+  onChange,
+  inputRef,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  inputRef?: React.RefObject<HTMLInputElement | null>;
+}) {
+  const ownRef = useRef<HTMLInputElement>(null);
+  const ref = inputRef ?? ownRef;
+  const id = useId();
+
+  const clear = () => {
+    const el = ref.current;
+    // 시간 고르기가 열린 채로 지우면, 닫히면서 예전 값을 다시 넣는 경우가 있어 먼저 닫는다
+    el?.blur();
+    if (el) el.value = "";
+    onChange("");
+  };
+
+  return (
+    <div className="f tm-field">
+      <span className="lb small lb-row">
+        <label htmlFor={id}>시간 (없어도 돼요)</label>
+        {value && (
+          <button type="button" className="linkbtn" onClick={clear}>
+            지우기
+          </button>
+        )}
+      </span>
+      <span className="tm-wrap">
+        <input ref={ref} id={id} className={value ? "in" : "in tm-blank"} type="time" value={value} onChange={(e) => onChange(e.target.value)} />
+        {!value && (
+          <span className="tm-empty" aria-hidden="true">
+            눌러서 시간 고르기
+          </span>
+        )}
+      </span>
+    </div>
   );
 }
