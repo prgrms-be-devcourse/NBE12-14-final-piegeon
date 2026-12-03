@@ -143,7 +143,8 @@ input::placeholder, textarea::placeholder { color: var(--ink-2); }
 .f label, .f .lb { font-size: 14px; }
 .f .help { font-size: 13px; color: var(--ink-2); }
 .in {
-  height: 48px; padding: 0 16px; border-radius: 14px; border: 0; background: var(--surface);
+  /* 나란히 놓이는 버튼(.btn 기본 44px)과 높이를 맞춘다 */
+  height: 44px; padding: 0 16px; border-radius: 14px; border: 0; background: var(--surface);
   box-shadow: inset 0 0 0 1.5px var(--line); color: var(--ink); font-size: 15px; width: 100%;
 }
 textarea.in { height: auto; padding: 12px 16px; resize: vertical; line-height: 1.5; }
@@ -334,6 +335,10 @@ textarea.in { height: auto; padding: 12px 16px; resize: vertical; line-height: 1
 .nw-older { align-self: center; margin-top: 14px; }
 @media (max-width: 760px) {
   .nw-todo, .nw-places { grid-template-columns: minmax(0, 1fr); }
+  /* 한 줄로 쌓이면 어디까지가 한 장소인지 헷갈려서, 장소 사이에 얇은 선을 둔다 */
+  .nw-places { gap: 0; }
+  .nw-pc { padding: 16px 0; border-top: 1px solid var(--line); }
+  .nw-pc:first-child { padding-top: 0; border-top: 0; }
   .nw-tc, .nw-feed { padding: 18px; }
   .nw-feed { padding-top: 4px; }
   .nw-sys { padding-left: 0; }
@@ -703,7 +708,8 @@ textarea.memo-input { min-height: 4.5em; max-height: 16em; }
 
 /* 하루씩 보기의 블록: 시간 | 순번 | 카드. 블록 사이에는 세로 선과 시간 간격이 놓인다 */
 .slot.tl { grid-template-columns: 64px 28px minmax(0, 1fr); gap: 12px; align-items: center; padding: 0; border-top: 0; }
-.slot.tl .tm { padding-top: 0; font-size: 17px; font-weight: 700; text-align: right; }
+/* 시간과 '미정'이 같은 왼쪽 줄에서 시작하게 왼쪽 정렬한다. 오른쪽 정렬이면 짧은 '미정' 앞만 비어 보인다 */
+.slot.tl .tm { padding-top: 0; font-size: 17px; font-weight: 700; text-align: left; }
 .slot.tl .tm.none { font-size: 13px; font-weight: 400; }
 .tl-node { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 700; }
 /* 하루의 시작점은 채워서 표시한다 */
@@ -774,6 +780,11 @@ textarea.memo-input { min-height: 4.5em; max-height: 16em; }
 
 /* 전체 보기: 모든 날을 칸으로 나란히 놓고 보기만 한다. 날이 많으면 옆으로 넘긴다 */
 .allboard { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(248px, 1fr); gap: 12px; align-items: stretch; overflow-x: auto; padding-bottom: 8px; scroll-snap-type: x proximity; }
+/* 손가락으로 넘기는 화면에서는 옆 칸이 걸쳐 보여서 넘길 수 있다는 게 보인다. 스크롤바는 숨긴다. 마우스 화면은 스크롤바로 넘겨야 해서 둔다 */
+@media (pointer: coarse) {
+  .allboard { scrollbar-width: none; }
+  .allboard::-webkit-scrollbar { display: none; }
+}
 .daycol { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 10px 12px 14px; border-radius: 20px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); scroll-snap-align: start; }
 :where(:root[data-theme="dark"]) .daycol { box-shadow: inset 0 0 0 1px var(--line); }
 @media (prefers-color-scheme: dark) { :where(:root:not([data-theme="light"])) .daycol { box-shadow: inset 0 0 0 1px var(--line); } }
@@ -782,6 +793,13 @@ textarea.memo-input { min-height: 4.5em; max-height: 16em; }
 .cd.sm:hover { box-shadow: inset 0 0 0 1px var(--ink-2); background: transparent; }
 .cd.sm:hover .ph { background: var(--surface); }
 .cd.sm .dt { display: block; font-size: 13px; color: var(--ink-2); }
+/* 왼쪽 일차·날짜 두 줄의 가운데에 곳 수를 맞춘다. hd를 풀어서 세 조각을 한 격자에 놓는다 */
+.cd.sm { align-items: center; }
+.cd.sm .tx { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: center; }
+.cd.sm .hd { display: contents; }
+.cd.sm .hd b { grid-column: 1; grid-row: 1; }
+.cd.sm .meta-go { grid-column: 2; grid-row: 1 / span 2; font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+.cd.sm .dt { grid-column: 1; grid-row: 2; }
 /* 곳 수와 화살표를 같은 줄에 묶는다 */
 .cd.sm .meta-go { display: inline-flex; align-items: center; gap: 4px; }
 .cd.sm .go { font-size: 16px; line-height: 1; color: var(--ink-2); }
@@ -1042,7 +1060,8 @@ textarea.memo-input { min-height: 4.5em; max-height: 16em; }
   .card { padding: 18px; }
   .kb { grid-template-columns: repeat(4, 82vw); scroll-snap-type: x mandatory; margin: 0 -16px; padding: 0 16px 8px; }
   .kb > * { scroll-snap-align: start; }
-  .memo-board { grid-auto-columns: 82vw; scroll-snap-type: x mandatory; margin: 0 -16px; padding: 0 16px 8px; scroll-padding-inline: 16px; }
+  /* 옆으로 넘기는 칸은 위아래도 잘라 내서, 새 칸 입력창의 바깥 테두리가 잘리지 않게 위에도 여백을 둔다 */
+  .memo-board { grid-auto-columns: 82vw; scroll-snap-type: x mandatory; margin: 0 -16px; padding: 6px 16px 8px; scroll-padding-inline: 16px; }
   .memo-board > * { scroll-snap-align: start; }
   /* 손가락으로 누르는 것들은 44px 이상으로 */
   .memo-col .btn, .memo-more, .memo-menu button { min-height: 44px; }
