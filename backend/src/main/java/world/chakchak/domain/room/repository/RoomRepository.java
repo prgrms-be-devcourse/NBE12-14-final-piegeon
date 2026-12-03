@@ -14,6 +14,7 @@ import world.chakchak.domain.room.dto.RoomSummaryResponse;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomMember;
 import world.chakchak.domain.room.entity.RoomStatus;
+import world.chakchak.domain.room.entity.RoomType;
 
 public interface RoomRepository extends JpaRepository<Room, Long> {
 
@@ -80,10 +81,18 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
             @Param("now") LocalDateTime now,
             @Param("today") LocalDate today);
 
-    /** 출발일 00:00(D-DAY)이 됐는데 아직 조율이나 최종 투표가 끝나지 않은 방 (D-DAY 최종 집계). */
-    @Query("select r.id from Room r where r.status in :statuses and r.startDate <= :today")
+    /** 출발일 00:00(D-DAY)이 됐는데 아직 확정되지 않은 방 (D-DAY 최종 집계). */
+    @Query(
+            """
+            select r.id from Room r
+            where r.roomType = :roomType
+              and r.status in :statuses
+              and r.startDate <= :today
+            """)
     List<Long> findRoomIdsAtFinalTally(
-            @Param("statuses") Collection<RoomStatus> statuses, @Param("today") LocalDate today);
+            @Param("roomType") RoomType roomType,
+            @Param("statuses") Collection<RoomStatus> statuses,
+            @Param("today") LocalDate today);
 
     @Query(
             """

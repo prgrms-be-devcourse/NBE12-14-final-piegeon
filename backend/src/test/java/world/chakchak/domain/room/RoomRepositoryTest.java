@@ -151,7 +151,7 @@ class RoomRepositoryTest {
             }
 
             @Test
-            @DisplayName("D-DAY가 된 방 중 조율 중이거나 최종 투표 중인 방만 찾는다")
+            @DisplayName("D-DAY가 된 조율 방 중 아직 확정되지 않은 방만 찾고 자유 방은 뺀다")
             void findsRoomsAtFinalTally() {
                 LocalDate today = LocalDate.now(clock);
                 Room surveying = saveRoom(today, RoomStatus.SURVEYING);
@@ -159,14 +159,20 @@ class RoomRepositoryTest {
                 Room planning = saveRoom(today, RoomStatus.PLANNING);
                 Room finalized = saveRoom(today, RoomStatus.FINALIZED);
                 Room notYet = saveRoom(today.plusDays(1), RoomStatus.SURVEYING);
+                Room free = saveRoom(today, RoomType.FREE);
 
                 List<Long> roomIds =
                         roomRepository.findRoomIdsAtFinalTally(
-                                List.of(RoomStatus.SURVEYING, RoomStatus.REVIEWING), today);
+                                RoomType.COORDINATED,
+                                List.of(
+                                        RoomStatus.SURVEYING,
+                                        RoomStatus.PLANNING,
+                                        RoomStatus.REVIEWING),
+                                today);
 
                 assertThat(roomIds)
-                        .contains(surveying.getId(), reviewing.getId())
-                        .doesNotContain(planning.getId(), finalized.getId(), notYet.getId());
+                        .contains(surveying.getId(), reviewing.getId(), planning.getId())
+                        .doesNotContain(finalized.getId(), notYet.getId(), free.getId());
             }
         }
     }

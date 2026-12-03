@@ -28,6 +28,7 @@ import world.chakchak.domain.agenda.service.AgendaService;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomMember;
 import world.chakchak.domain.room.entity.RoomStatus;
+import world.chakchak.domain.room.entity.RoomType;
 import world.chakchak.domain.room.repository.RoomMemberRepository;
 import world.chakchak.domain.room.repository.RoomRepository;
 import world.chakchak.domain.room.service.RoomLeaveService;
@@ -151,8 +152,8 @@ class AgendaFinalTallyIntegrationTest {
         class Success {
 
             @Test
-            @DisplayName("투표 중 항목과 미결 항목을 최다 득표로 결정하면 방이 PLANNING이 된다")
-            void talliesSurveyAndStartsPlanning() {
+            @DisplayName("투표 중 항목과 미결 항목을 최다 득표로 결정해도 D-DAY라 최종 확정을 열 수 없어 방이 EXPIRED가 된다")
+            void talliesSurveyAndExpiresRoom() {
                 Room room = surveyClosedRoomAtFinalTally();
                 RoomMember minsu = saveMember(room, "민수");
                 RoomMember jieun = saveMember(room, "지은");
@@ -183,7 +184,7 @@ class AgendaFinalTallyIntegrationTest {
                 assertThat(reload(budget).getResolvedOptionId()).isEqualTo(high.getId());
                 assertThat(reload(stay).getStatus()).isEqualTo(AgendaStatus.RESOLVED);
                 assertThat(reload(stay).getResolvedOptionId()).isEqualTo(hotel.getId());
-                assertThat(statusOf(room)).isEqualTo(RoomStatus.PLANNING);
+                assertThat(statusOf(room)).isEqualTo(RoomStatus.EXPIRED);
                 assertThat(agendaService.findRoomIdsAtFinalTally()).doesNotContain(room.getId());
             }
 
@@ -219,7 +220,6 @@ class AgendaFinalTallyIntegrationTest {
                 agendaService.runFinalTally(room.getId());
 
                 assertThat(reload(budget).getResolvedOptionId()).isEqualTo(high.getId());
-                assertThat(statusOf(room)).isEqualTo(RoomStatus.PLANNING);
             }
 
             @Test
@@ -317,8 +317,8 @@ class AgendaFinalTallyIntegrationTest {
             }
 
             @Test
-            @DisplayName("최종 투표 중 마지막 멤버가 나가 REVIEWING에 남은 방은 D-DAY에 PLANNING으로 돌아간다")
-            void returnsAbandonedReviewingRoomToPlanning() {
+            @DisplayName("최종 투표 중 마지막 멤버가 나가 REVIEWING에 남은 방은 D-DAY에 PLANNING을 거쳐 EXPIRED가 된다")
+            void expiresAbandonedReviewingRoom() {
                 Room room = saveRoom(LocalDate.now(clock), RoomStatus.REVIEWING);
                 RoomMember minsu = saveMember(room, "민수");
                 AgendaItem finalPlan = saveAgenda(room, AgendaSubject.FINAL_PLAN, 1);
@@ -334,8 +334,95 @@ class AgendaFinalTallyIntegrationTest {
 
                 agendaService.runFinalTally(room.getId());
 
-                assertThat(statusOf(room)).isEqualTo(RoomStatus.PLANNING);
+                assertThat(statusOf(room)).isEqualTo(RoomStatus.EXPIRED);
                 assertThat(agendaService.findRoomIdsAtFinalTally()).doesNotContain(room.getId());
+            }
+
+            @Test
+            @DisplayName("최종 투표에 반대가 있어 PLANNING으로 돌아온 방은 D-DAY라 다시 열 수 없어 EXPIRED가 된다")
+            void expiresReviewingRoomWithRejectVote() {
+                Room room = saveRoom(LocalDate.now(clock), RoomStatus.REVIEWING);
+                RoomMember minsu = saveMember(room, "민수");
+                RoomMember jieun = saveMember(room, "지은");
+                AgendaItem finalPlan = saveAgenda(room, AgendaSubject.FINAL_PLAN, 2);
+                AgendaOption agree =
+                        agendaOptionRepository.saveAndFlush(
+                                AgendaOption.finalPlan(finalPlan, FinalPlanChoice.AGREE));
+                AgendaOption reject =
+                        agendaOptionRepository.saveAndFlush(
+                                AgendaOption.finalPlan(finalPlan, FinalPlanChoice.REJECT));
+                saveVote(finalPlan, agree, minsu);
+                saveVote(finalPlan, reject, jieun);
+
+                agendaService.runFinalTally(room.getId());
+
+                assertThat(reload(finalPlan).getResolvedOptionId()).isEqualTo(reject.getId());
+                assertThat(statusOf(room)).isEqualTo(RoomStatus.EXPIRED);
+            }
+
+            @Test
+            @DisplayName("최종 투표에 표가 없어 미결로 끝난 방은 D-DAY라 다시 열 수 없어 EXPIRED가 된다")
+            void expiresReviewingRoomWithoutVotes() {
+                Room room = saveRoom(LocalDate.now(clock), RoomStatus.REVIEWING);
+                saveMember(room, "민수");
+                AgendaItem finalPlan = saveAgenda(room, AgendaSubject.FINAL_PLAN, 1);
+                agendaOptionRepository.saveAndFlush(
+                        AgendaOption.finalPlan(finalPlan, FinalPlanChoice.AGREE));
+                agendaOptionRepository.saveAndFlush(
+                        AgendaOption.finalPlan(finalPlan, FinalPlanChoice.REJECT));
+
+                agendaService.runFinalTally(room.getId());
+
+                assertThat(reload(finalPlan).getStatus()).isEqualTo(AgendaStatus.EXPIRED);
+                assertThat(statusOf(room)).isEqualTo(RoomStatus.EXPIRED);
+            }
+
+            @Test
+            @DisplayName("D-DAY에 PLANNING인 조율 방은 집계 대상이고 EXPIRED가 되며, 투표 중인 자유 안건도 미결로 끝난다")
+            void expiresPlanningRoom() {
+                Room room = saveRoom(LocalDate.now(clock), RoomStatus.PLANNING);
+                saveMember(room, "민수");
+                AgendaItem custom = saveAgenda(room, AgendaSubject.CUSTOM, 1);
+
+                assertThat(agendaService.findRoomIdsAtFinalTally()).contains(room.getId());
+                agendaService.runFinalTally(room.getId());
+
+                assertThat(statusOf(room)).isEqualTo(RoomStatus.EXPIRED);
+                assertThat(reload(custom).getStatus()).isEqualTo(AgendaStatus.EXPIRED);
+                assertThat(agendaService.findRoomIdsAtFinalTally()).doesNotContain(room.getId());
+            }
+
+            @Test
+            @DisplayName("자유 방은 D-DAY가 지나도 집계 대상이 아니고 PLANNING 그대로다")
+            void leavesFreeRoomAsIs() {
+                LocalDate today = LocalDate.now(clock);
+                Room room =
+                        roomRepository.saveAndFlush(
+                                Room.create(
+                                        "자유 방",
+                                        "부산",
+                                        today,
+                                        today.plusDays(1),
+                                        UUID.randomUUID().toString().substring(0, 8),
+                                        RoomType.FREE,
+                                        clock));
+                roomIds.add(room.getId());
+
+                assertThat(agendaService.findRoomIdsAtFinalTally()).doesNotContain(room.getId());
+                agendaService.runFinalTally(room.getId());
+
+                assertThat(statusOf(room)).isEqualTo(RoomStatus.PLANNING);
+            }
+
+            @Test
+            @DisplayName("이미 FINALIZED인 방은 집계 대상이 아니고 그대로다")
+            void leavesFinalizedRoomAsIs() {
+                Room room = saveRoom(LocalDate.now(clock), RoomStatus.FINALIZED);
+
+                assertThat(agendaService.findRoomIdsAtFinalTally()).doesNotContain(room.getId());
+                agendaService.runFinalTally(room.getId());
+
+                assertThat(statusOf(room)).isEqualTo(RoomStatus.FINALIZED);
             }
         }
 
