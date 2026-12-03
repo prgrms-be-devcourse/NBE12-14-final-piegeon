@@ -50,13 +50,13 @@ flowchart LR
 
 ```mermaid
 stateDiagram-v2
-    [*] --> SURVEYING : "조율 방 생성 (opinionDeadlineAt = min(+3일, 출발일 00:00))"
+    [*] --> SURVEYING : "조율 방 생성 (opinionDeadlineAt = min(+3일, 출발일 00#58;00))"
     [*] --> PLANNING : "자유 방 생성 (PLANNING 고정, 메모 보드 사용)"
     SURVEYING --> PLANNING : "예산/숙소/이동강도 3항목 모두 RESOLVED"
-    SURVEYING --> EXPIRED : "마감 시 응답 0건 OR 출발일 00:00 최종 집계 미해결"
+    SURVEYING --> EXPIRED : "마감 시 응답 0건 OR 출발일 00#58;00 최종 집계 미해결"
     PLANNING --> REVIEWING : "최종 확정 투표 열기 (조율 방 전용, 보드 잠금)"
-    PLANNING --> EXPIRED : "출발일 00:00까지 미확정 (조율 방)"
-    REVIEWING --> FINALIZED : "최종 확정 만장일치 동의 (또는 출발일 00:00 무반대)"
+    PLANNING --> EXPIRED : "출발일 00#58;00까지 미확정 (조율 방)"
+    REVIEWING --> FINALIZED : "최종 확정 만장일치 동의 (또는 출발일 00#58;00 무반대)"
     REVIEWING --> PLANNING : "반대 표 1표 이상 OR 투표 미결(EXPIRED)"
     FINALIZED --> [*] : "읽기 전용 (모든 수정 불가, 여행 종료 14일 뒤 삭제 정리)"
     EXPIRED --> [*] : "읽기 전용 (설문 응답 0건이면 의견 마감 7일 뒤, 그 밖에는 여행 종료 14일 뒤 삭제 정리)"
