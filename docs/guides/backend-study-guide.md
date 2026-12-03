@@ -58,8 +58,8 @@ stateDiagram-v2
     PLANNING --> EXPIRED : "출발일 00:00까지 미확정 (조율 방)"
     REVIEWING --> FINALIZED : "최종 확정 만장일치 동의 (또는 출발일 00:00 무반대)"
     REVIEWING --> PLANNING : "반대 표 1표 이상 OR 투표 미결(EXPIRED)"
-    FINALIZED --> [*] : "읽기 전용 (모든 수정 불가)"
-    EXPIRED --> [*] : "읽기 전용 (새벽 3시 정리 스케줄러 삭제 대상)"
+    FINALIZED --> [*] : "읽기 전용 (모든 수정 불가, 여행 종료 14일 뒤 삭제 정리)"
+    EXPIRED --> [*] : "읽기 전용 (설문 응답 0건이면 의견 마감 7일 뒤, 그 밖에는 여행 종료 14일 뒤 삭제 정리)"
 ```
 
 ---
