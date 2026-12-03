@@ -1,0 +1,8 @@
+title: 착착 설계·의사결정 문서
+description: 그룹 여행 계획 서비스 착착(ChakChak)을 만들며 내린 결정과 설계를 모은 문서
+theme: jekyll-theme-primer
+lang: ko
+
+# 에이전트 작업 규칙은 사이트에 싣지 않는다
+exclude:
+  - agents

@@ -1,0 +1,32 @@
+<script type="module">
+  // 저장소의 docs 폴더 밖을 가리키는 상대 링크(소스 코드, 루트 README 등)는 사이트에 없으므로 GitHub 저장소 화면으로 보낸다.
+  const repoBlob = "https://github.com/prgrms-be-devcourse/NBE12-14-final-piegeon/blob/dev/";
+  const pageInRepo = "https://repo.invalid/docs/{{ page.path }}";
+  const fixLinks = () => {
+    document.querySelectorAll("a[href]").forEach((a) => {
+      const href = a.getAttribute("href");
+      if (/^([a-z]+:|#|\/)/i.test(href)) return;
+      const resolved = new URL(href, pageInRepo);
+      if (resolved.pathname.startsWith("/docs/")) return;
+      a.href = repoBlob + resolved.pathname.slice(1) + resolved.hash;
+    });
+  };
+  // GitHub 화면처럼 mermaid 코드 블록을 그림으로 그린다.
+  const drawMermaid = async () => {
+    const blocks = document.querySelectorAll("code.language-mermaid, div.language-mermaid code");
+    if (!blocks.length) return;
+    blocks.forEach((code) => {
+      const box = code.closest("div.language-mermaid") || code.closest("pre") || code;
+      const pre = document.createElement("pre");
+      pre.className = "mermaid";
+      pre.textContent = code.textContent;
+      box.replaceWith(pre);
+    });
+    const { default: mermaid } = await import("https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs");
+    mermaid.initialize({ startOnLoad: false });
+    await mermaid.run({ querySelector: "pre.mermaid" });
+  };
+  const start = () => { fixLinks(); drawMermaid(); };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  else start();
+</script>
