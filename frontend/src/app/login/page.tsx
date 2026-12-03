@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { AuthShell } from "@/components/AuthShell";
 import { Notice } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
@@ -50,6 +50,20 @@ function LoginForm() {
   const errors = validate(email, password);
   const shown = (f: Field) => (touched[f] ? errors[f] : undefined);
   const touch = (f: Field) => setTouched((t) => ({ ...t, [f]: true }));
+
+  // 이미 로그인한 사람이 들어오면 로그인 폼 대신 가려던 곳(없으면 내 여행)으로 보낸다. 로그인 안 했으면(401) 그대로 폼을 보여 준다
+  useEffect(() => {
+    let cancelled = false;
+    api.me().then(
+      () => {
+        if (!cancelled) router.replace(next);
+      },
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [router, next]);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
