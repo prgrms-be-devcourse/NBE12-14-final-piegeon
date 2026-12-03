@@ -55,13 +55,18 @@ function ConfirmDialog({ options, onClose }: { options: ConfirmOptions; onClose:
 
   useEffect(() => {
     const d = ref.current;
-    if (d && !d.open) d.showModal();
+    if (!d || d.open) return;
+    d.showModal();
+    // 되돌릴 수 없는 일이 많아서 Enter를 바로 눌러도 실행되지 않게 한다.
+    // 취소 버튼에 초점을 두면 휴대폰에서 취소에 테두리가 그려져 눌린 것처럼 보여서, 버튼 대신 확인창 자체에 초점을 둔다
+    d.focus();
   }, []);
 
   return (
     <dialog
       ref={ref}
       className="confirm"
+      tabIndex={-1}
       aria-labelledby={titleId}
       aria-describedby={options.body ? bodyId : undefined}
       // Esc를 누르면 브라우저가 닫기 전에 취소로 끝낸다
@@ -93,8 +98,7 @@ function ConfirmDialog({ options, onClose }: { options: ConfirmOptions; onClose:
         )}
         {options.extra}
         <div className="cf-acts">
-          {/* 되돌릴 수 없는 일이 많아서, Enter를 바로 눌러도 실행되지 않게 취소에 먼저 초점을 둔다 */}
-          <button type="button" className="btn btn-line" autoFocus onClick={() => onClose(false)}>
+          <button type="button" className="btn btn-line" onClick={() => onClose(false)}>
             {options.cancelLabel ?? "취소"}
           </button>
           <button type="button" className="btn btn-accent" onClick={() => onClose(true)}>

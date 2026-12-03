@@ -57,10 +57,33 @@ export function Notice({
   );
 }
 
-export function Loading({ label = "불러오는 중이에요" }: { label?: string }) {
+/**
+ * 불러오는 동안 보여 줄 빈 틀(스켈레톤). 글자 대신 곧 나올 제목·카드 자리를 흐리게 그린다.
+ * 화면 읽기 프로그램에는 label을 읽어 준다. 금방 끝나는 요청에서 번쩍이지 않게 잠깐 늦게 나타난다(globals.css .skel)
+ * 보통은 이미 그려진 제목 밑에 놓이므로 카드 자리만 그린다. 제목까지 비어 있는 화면이면 withTitle로 제목 자리도 그린다
+ */
+export function Loading({ label = "불러오는 중이에요", withTitle = false }: { label?: string; withTitle?: boolean }) {
   return (
-    <div className="loading" role="status">
-      {label}
+    <div className="skel" role="status" aria-busy="true">
+      <span className="sr-only">{label}</span>
+      {withTitle && (
+        <>
+          <span className="skel-bar title" style={{ width: "36%" }} />
+          <span className="skel-bar thin" style={{ width: "64%" }} />
+        </>
+      )}
+      <span className="skel-card">
+        <span className="skel-bar" style={{ width: "48%" }} />
+        <span className="skel-bar thin" style={{ width: "82%" }} />
+      </span>
+      <span className="skel-card">
+        <span className="skel-bar" style={{ width: "40%" }} />
+        <span className="skel-bar thin" style={{ width: "70%" }} />
+      </span>
+      <span className="skel-card">
+        <span className="skel-bar" style={{ width: "54%" }} />
+        <span className="skel-bar thin" style={{ width: "60%" }} />
+      </span>
     </div>
   );
 }

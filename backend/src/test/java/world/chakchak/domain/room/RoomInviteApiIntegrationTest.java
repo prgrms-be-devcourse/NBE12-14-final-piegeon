@@ -30,6 +30,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.TestPropertySource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import world.chakchak.IntegrationTest;
@@ -49,9 +50,11 @@ import world.chakchak.domain.room.repository.RoomMemberRepository;
 import world.chakchak.domain.room.repository.RoomRepository;
 import world.chakchak.domain.user.entity.User;
 import world.chakchak.domain.user.repository.UserRepository;
+import world.chakchak.global.ratelimit.RateLimiter;
 
 @IntegrationTest
 @Import(RoomInviteApiIntegrationTest.TestClockConfiguration.class)
+@TestPropertySource(properties = "app.rate-limit.enabled=true")
 class RoomInviteApiIntegrationTest {
 
     private static final String PASSWORD = "password123!";
@@ -66,11 +69,13 @@ class RoomInviteApiIntegrationTest {
     @Autowired private JdbcTemplate jdbcTemplate;
     @Autowired private MutableClock clock;
     @Autowired private ObjectMapper objectMapper;
+    @Autowired private RateLimiter rateLimiter;
 
     private final HttpClient client = HttpClient.newHttpClient();
 
     @BeforeEach
     void startsPreviewRequestsInNewLimitWindow() {
+        rateLimiter.clear();
         clock.advance(Duration.ofMinutes(1));
     }
 
@@ -258,20 +263,35 @@ class RoomInviteApiIntegrationTest {
         class Exception {
 
             @Test
-            @DisplayName("존재하지 않는 코드는 요청 횟수와 관계없이 404를 반환한다")
-            void rejectsUnknownCodesWithoutRequestLimit() throws java.lang.Exception {
+            @DisplayName("초대 미리보기는 IP당 분당 20회까지 허용하고 21번째 요청을 제한한다")
+            void rejectsInvitePreviewAfterTwentyRequestsPerIp() throws java.lang.Exception {
                 HttpResponse<String> unknownCode = getPreview("MISSING1", null);
                 assertThat(unknownCode.statusCode()).isEqualTo(404);
                 assertThat(objectMapper.readTree(unknownCode.body()).path("code").stringValue())
                         .isEqualTo("INVITE_CODE_NOT_FOUND");
 
-                Room validRoom = saveRoom("미리보기 여행", RoomStatus.PLANNING);
-                for (int requestNumber = 0; requestNumber < 25; requestNumber++) {
-                    boolean invalidCode = requestNumber % 2 == 0;
-                    HttpResponse<String> response =
-                            getPreview(invalidCode ? "NO-CODE1" : validRoom.getInviteCode(), null);
-                    assertThat(response.statusCode()).isEqualTo(invalidCode ? 404 : 200);
+                for (int requestNumber = 1; requestNumber < 20; requestNumber++) {
+                    assertThat(getPreview("MISSING1", null).statusCode()).isEqualTo(404);
                 }
+                HttpResponse<String> limited = getPreview("MISSING1", null);
+                assertThat(limited.statusCode()).isEqualTo(429);
+                assertThat(limited.body()).contains("\"code\":\"TOO_MANY_REQUESTS\"");
+            }
+
+            @Test
+            @DisplayName("신뢰하는 프록시가 전달한 서로 다른 클라이언트 IP는 각각 별도 제한된다")
+            void countsForwardedClientIpsSeparately() throws java.lang.Exception {
+                for (int requestNumber = 0; requestNumber < 20; requestNumber++) {
+                    assertThat(getPreview("MISSING1", null, "198.51.100.10").statusCode())
+                            .isEqualTo(404);
+                    assertThat(getPreview("MISSING1", null, "198.51.100.11").statusCode())
+                            .isEqualTo(404);
+                }
+
+                assertThat(getPreview("MISSING1", null, "198.51.100.10").statusCode())
+                        .isEqualTo(429);
+                assertThat(getPreview("MISSING1", null, "198.51.100.11").statusCode())
+                        .isEqualTo(429);
             }
         }
     }
@@ -589,10 +609,18 @@ class RoomInviteApiIntegrationTest {
 
     private HttpResponse<String> getPreview(String inviteCode, String cookie)
             throws java.lang.Exception {
+        return getPreview(inviteCode, cookie, null);
+    }
+
+    private HttpResponse<String> getPreview(String inviteCode, String cookie, String forwardedFor)
+            throws java.lang.Exception {
         HttpRequest.Builder builder =
                 HttpRequest.newBuilder(uri("/api/rooms/invites/" + inviteCode)).GET();
         if (cookie != null) {
             builder.header("Cookie", cookie);
+        }
+        if (forwardedFor != null) {
+            builder.header("X-Forwarded-For", forwardedFor);
         }
         return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { AgendaCard, CommentList } from "@/components/AgendaCard";
 import { CategoryIcon } from "@/components/CategoryIcon";
 import { useConfirm } from "@/components/ConfirmDialog";
@@ -70,6 +70,15 @@ export default function SchedulePage() {
   const placeWord = coordinated ? "확정된 곳" : "올린 곳";
   const [dayIndex, setDayIndex] = useState(1);
   const [notice, setNotice] = useState<{ kind: "err" | "warn" | "ok"; text: React.ReactNode } | null>(null);
+  // 손가락이나 마우스가 올라가 있거나 초점이 들어간 안내. 그동안은 저절로 닫지 않는다.
+  // 안내 객체로 기억해서, 다음 안내가 오면 자동으로 풀린다(안내가 사라질 때 떠나는 이벤트가 안 올 수 있다)
+  const [heldNotice, setHeldNotice] = useState<typeof notice>(null);
+  // 잘 끝났다는 안내는 5초 뒤 저절로 닫는다. 오류와 주의 안내는 읽고 직접 닫을 때까지 둔다
+  useEffect(() => {
+    if (notice?.kind !== "ok" || heldNotice === notice) return;
+    const t = setTimeout(() => setNotice(null), 5000);
+    return () => clearTimeout(t);
+  }, [notice, heldNotice]);
   const [busy, setBusy] = useState(false);
   const { confirm, dialog } = useConfirm();
   // 고치는 상태로 열린 블록. 한 번에 하나만 연다
@@ -518,12 +527,32 @@ export default function SchedulePage() {
     );
   }
 
+  // 고칠 수 있을 때 하루씩 보기의 사용법. 휴대폰에서는 제목 밑에 펼치기엔 길어서 제목 옆 물음표를 눌러야 보인다
+  const guide =
+    shownView === "all" || !editable ? null : coordinated ? (
+      <>
+        하루 10칸까지 시간, 확정된 장소, 메모를 넣어요.{" "}
+        {room.members.length === 1
+          ? "날짜별로 따로 확정하지 않고, 다 짠 뒤 한 번에 확정해요."
+          : "날짜별로 따로 확정하지 않고, 모두 동의해서 한 번에 확정해요."}{" "}
+        블록을 누르면 고치거나 순서와 날짜를 옮길 수 있어요. 컴퓨터에서는 끌어서 옮겨도 돼요
+      </>
+    ) : (
+      <>
+        하루 10칸까지 시간, 올린 장소, 메모를 넣어요. 따로 확정하는 단계 없이 언제든 고칠 수 있어요. 블록을 누르면 고치거나 순서와 날짜를 옮길 수
+        있어요. 컴퓨터에서는 끌어서 옮겨도 돼요
+      </>
+    );
+
   return (
     <>
       <div className="head">
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="head-top">
-            <h1>일정</h1>
+            <span className="head-title">
+              <h1>일정</h1>
+              {guide && <HeadHelp label="일정 화면 사용법">{guide}</HeadHelp>}
+            </span>
             {days.length > 1 && (
               <div className="viewsw" role="group" aria-label="보기 방식">
                 <button type="button" aria-pressed={shownView === "day"} onClick={() => pickView("day")}>
@@ -540,19 +569,8 @@ export default function SchedulePage() {
               모든 날의 일정을 한눈에 봐요.{" "}
               {editable ? "고치려면 날짜를 누르거나 '하루씩'으로 바꿔요" : READ_ONLY_REASON[status]}
             </p>
-          ) : editable && coordinated ? (
-            <p>
-              하루 10칸까지 시간, 확정된 장소, 메모를 넣어요.{" "}
-              {room.members.length === 1
-                ? "날짜별로 따로 확정하지 않고, 다 짠 뒤 한 번에 확정해요."
-                : "날짜별로 따로 확정하지 않고, 모두 동의해서 한 번에 확정해요."}{" "}
-              블록을 누르면 고치거나 순서와 날짜를 옮길 수 있어요. 컴퓨터에서는 끌어서 옮겨도 돼요
-            </p>
-          ) : editable ? (
-            <p>
-              하루 10칸까지 시간, 올린 장소, 메모를 넣어요. 따로 확정하는 단계 없이 언제든 고칠 수 있어요. 블록을 누르면 고치거나 순서와 날짜를
-              옮길 수 있어요. 컴퓨터에서는 끌어서 옮겨도 돼요
-            </p>
+          ) : guide ? (
+            <p className="head-desc">{guide}</p>
           ) : status === "SURVEYING" ? (
             <p>{READ_ONLY_REASON.SURVEYING}</p>
           ) : (
@@ -586,7 +604,13 @@ export default function SchedulePage() {
           자리는 늘 만들어 두고 글만 바꾼다. 안내가 생길 때 자리째 새로 만들면 스크린 리더가 못 읽는 경우가 있다 */}
       <div className={`notice-stick${drag ? " dragging" : ""}`} aria-live={notice?.kind === "err" ? "assertive" : "polite"}>
         {notice && (
-          <div className={`notice ${notice.kind}`}>
+          <div
+            className={`notice ${notice.kind}`}
+            onPointerEnter={() => setHeldNotice(notice)}
+            onPointerLeave={() => setHeldNotice(null)}
+            onFocus={() => setHeldNotice(notice)}
+            onBlur={() => setHeldNotice(null)}
+          >
             <span>{notice.text}</span>
             <button type="button" className="notice-close" onClick={() => setNotice(null)}>
               닫기
@@ -1230,34 +1254,14 @@ function SlotEditor({
         </p>
       )}
       <div className="row" style={{ alignItems: "flex-end" }}>
-        <label className="f tm-field">
-          <span className="lb small lb-row">
-            <span>시간 (없어도 돼요)</span>
-            {/* 휴대폰의 시간 고르기에는 비우는 방법이 없는 경우가 있다 */}
-            {time && (
-              <button
-                type="button"
-                className="linkbtn"
-                onClick={() => {
-                  setTime("");
-                  setTouched((t) => ({ ...t, time: true }));
-                }}
-              >
-                지우기
-              </button>
-            )}
-          </span>
-          <input
-            ref={timeRef}
-            className="in"
-            type="time"
-            value={time}
-            onChange={(e) => {
-              setTime(e.target.value);
-              setTouched((t) => ({ ...t, time: true }));
-            }}
-          />
-        </label>
+        <TimeField
+          inputRef={timeRef}
+          value={time}
+          onChange={(v) => {
+            setTime(v);
+            setTouched((t) => ({ ...t, time: true }));
+          }}
+        />
         <label className="f grow" style={{ minWidth: 200 }}>
           <span className="lb small">메모 (없어도 돼요)</span>
           <input
@@ -1387,17 +1391,7 @@ function AddItem({
             </select>
           </label>
         )}
-        <label className="f">
-          <span className="lb small lb-row">
-            <span>시간 (없어도 돼요)</span>
-            {time && (
-              <button type="button" className="linkbtn" onClick={() => setTime("")}>
-                지우기
-              </button>
-            )}
-          </span>
-          <input className="in" type="time" value={time} onChange={(e) => setTime(e.target.value)} />
-        </label>
+        <TimeField value={time} onChange={setTime} />
         <label className="f">
           <span className="lb small">메모 (없어도 돼요)</span>
           <input className="in" maxLength={200} value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="예: 점심, 예약 12시" />
@@ -1412,5 +1406,90 @@ function AddItem({
         </button>
       </div>
     </form>
+  );
+}
+
+/**
+ * 제목 옆 물음표. 누르면 사용법을 말풍선으로 보여 주고, 바깥을 누르거나 Esc를 누르면 닫는다.
+ * 휴대폰에서만 보이고(globals.css .head-help), 컴퓨터에서는 제목 밑 설명(.head-desc)을 그대로 펼쳐 둔다
+ */
+function HeadHelp({ label, children }: { label: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  const id = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <span ref={ref} className="head-help">
+      <button type="button" className="help-q" aria-label={label} aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>
+        ?
+      </button>
+      <span id={id} className="help-tip" role="note" hidden={!open}>
+        {children}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * 일정 블록의 시간 칸. 휴대폰의 시간 고르기에는 비우는 방법이 없는 경우가 있어 '지우기'를 따로 둔다.
+ * 지우기 버튼은 label 밖에 둔다. label 안에 버튼이 있으면 '시간' 글자만 눌러도 지우기가 눌린다.
+ * 휴대폰은 빈 시간 칸에 아무것도 그리지 않아서, 비어 있을 때 누르라는 안내를 칸 안에 겹쳐 보여 준다
+ */
+function TimeField({
+  value,
+  onChange,
+  inputRef,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  inputRef?: React.RefObject<HTMLInputElement | null>;
+}) {
+  const ownRef = useRef<HTMLInputElement>(null);
+  const ref = inputRef ?? ownRef;
+  const id = useId();
+
+  const clear = () => {
+    const el = ref.current;
+    // 시간 고르기가 열린 채로 지우면, 닫히면서 예전 값을 다시 넣는 경우가 있어 먼저 닫는다
+    el?.blur();
+    if (el) el.value = "";
+    onChange("");
+  };
+
+  return (
+    <div className="f tm-field">
+      <span className="lb small lb-row">
+        <label htmlFor={id}>시간 (없어도 돼요)</label>
+        {value && (
+          <button type="button" className="linkbtn" onClick={clear}>
+            지우기
+          </button>
+        )}
+      </span>
+      <span className="tm-wrap">
+        <input ref={ref} id={id} className={value ? "in" : "in tm-blank"} type="time" value={value} onChange={(e) => onChange(e.target.value)} />
+        {!value && (
+          <span className="tm-empty" aria-hidden="true">
+            눌러서 시간 고르기
+          </span>
+        )}
+      </span>
+    </div>
   );
 }

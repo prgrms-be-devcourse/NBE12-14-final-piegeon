@@ -341,7 +341,7 @@ function FreePlaces() {
                   </span>
                 </span>
                 <span className="row small" style={{ justifyContent: "space-between", marginTop: "auto" }}>
-                  <span className="muted">
+                  <span className="muted place-by">
                     {c.suggestedBy.name}님이 올렸어요
                     {inDays && (
                       <>
