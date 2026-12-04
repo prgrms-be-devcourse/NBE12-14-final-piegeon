@@ -18,7 +18,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import world.chakchak.IntegrationTest;
 import world.chakchak.domain.place.dto.GooglePlace;
 import world.chakchak.domain.place.dto.PlaceSearchResponse;
@@ -50,7 +49,7 @@ class PlaceSearchServiceTest {
     @Autowired private JdbcTemplate jdbcTemplate;
     @Autowired private Clock clock;
 
-    @MockitoBean private PlaceSearchClient placeSearchClient;
+    @Autowired private PlaceSearchClient placeSearchClient;
 
     @Nested
     class Read {

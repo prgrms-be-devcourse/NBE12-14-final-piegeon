@@ -7,15 +7,12 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Clock;
-import java.time.Duration;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.ClassOrderer;
 import org.junit.jupiter.api.DisplayName;
@@ -24,11 +21,7 @@ import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestClassOrder;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import tools.jackson.databind.JsonNode;
@@ -53,7 +46,6 @@ import world.chakchak.domain.user.repository.UserRepository;
 import world.chakchak.global.ratelimit.RateLimiter;
 
 @IntegrationTest
-@Import(RoomInviteApiIntegrationTest.TestClockConfiguration.class)
 @TestPropertySource(properties = "app.rate-limit.enabled=true")
 class RoomInviteApiIntegrationTest {
 
@@ -67,16 +59,16 @@ class RoomInviteApiIntegrationTest {
     @Autowired private AgendaItemRepository agendaItemRepository;
     @Autowired private UserRepository userRepository;
     @Autowired private JdbcTemplate jdbcTemplate;
-    @Autowired private MutableClock clock;
+    @Autowired private Clock clock;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private RateLimiter rateLimiter;
 
     private final HttpClient client = HttpClient.newHttpClient();
 
+    // 테스트끼리 같은 IP(127.0.0.1)라 횟수가 이어지지 않게 비운다
     @BeforeEach
-    void startsPreviewRequestsInNewLimitWindow() {
+    void resetRequestCounts() {
         rateLimiter.clear();
-        clock.advance(Duration.ofMinutes(1));
     }
 
     @Nested
@@ -308,7 +300,8 @@ class RoomInviteApiIntegrationTest {
             @DisplayName("로그인 사용자가 초대 코드로 합류하면 멤버와 활동 기록이 함께 저장된다")
             void joinsRoomAndRecordsMemberActivity() throws java.lang.Exception {
                 Room room = saveRoom("합류할 여행", RoomStatus.SURVEYING);
-                LocalDateTime expiredDeadline = LocalDateTime.now(clock).minusMinutes(1);
+                LocalDateTime expiredDeadline =
+                        LocalDateTime.now(clock).minusMinutes(1).truncatedTo(ChronoUnit.MICROS);
                 jdbcTemplate.update(
                         "update plan_room set opinion_deadline_at = ? where id = ?",
                         expiredDeadline,
@@ -432,7 +425,6 @@ class RoomInviteApiIntegrationTest {
             void appliesExistingAgendaEligibilityRulesAfterJoining() throws java.lang.Exception {
                 Room room = saveRoom("안건 자격 여행", RoomStatus.REVIEWING);
                 AgendaItem existingAgenda = saveAgenda(room, AgendaSubject.BUDGET);
-                clock.advance(Duration.ofSeconds(1));
                 LoginSession session = login("새 안건 멤버");
                 HttpResponse<String> joined = postJoin(room.getInviteCode(), session.cookie());
                 assertThat(joined.statusCode()).isEqualTo(200);
@@ -692,44 +684,4 @@ class RoomInviteApiIntegrationTest {
     }
 
     private record LoginSession(String email, String cookie) {}
-
-    @TestConfiguration(proxyBeanMethods = false)
-    static class TestClockConfiguration {
-
-        @Bean
-        @Primary
-        MutableClock testClock() {
-            return new MutableClock(Instant.parse("2026-11-19T00:00:00Z"), ZoneId.of("Asia/Seoul"));
-        }
-    }
-
-    static class MutableClock extends Clock {
-
-        private final AtomicReference<Instant> currentInstant;
-        private final ZoneId zone;
-
-        MutableClock(Instant currentInstant, ZoneId zone) {
-            this.currentInstant = new AtomicReference<>(currentInstant);
-            this.zone = zone;
-        }
-
-        void advance(Duration duration) {
-            currentInstant.updateAndGet(instant -> instant.plus(duration));
-        }
-
-        @Override
-        public ZoneId getZone() {
-            return zone;
-        }
-
-        @Override
-        public Clock withZone(ZoneId zone) {
-            return new MutableClock(instant(), zone);
-        }
-
-        @Override
-        public Instant instant() {
-            return currentInstant.get();
-        }
-    }
 }
