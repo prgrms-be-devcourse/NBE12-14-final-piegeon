@@ -147,16 +147,6 @@ function surveyDeadlineLabel(startDate: string, now: string): string {
   return s.capped ? `${dateLabel(startDate)} 0시까지 (약 ${durationLabel(s.durationMs)})` : `${dateTimeLabel(s.deadline)}까지 (3일)`;
 }
 
-/** 확인창 안내 한 칸. 머리말은 칸 이름처럼, 본문은 보통 글씨로 그린다 */
-function ConfirmNote({ head, children }: { head: string; children: React.ReactNode }) {
-  return (
-    <>
-      <span className="cf-note-head">{head}</span>
-      <span className="cf-note-body">{children}</span>
-    </>
-  );
-}
-
 // 브라우저 기본 날짜 칸은 브라우저 언어에 따라 mm/dd/yyyy로 보인다.
 // 달력은 브라우저 것을 그대로 쓰고, 칸에 보이는 글자만 YYYY/MM/DD로 그린다.
 function DateField({
@@ -282,30 +272,33 @@ export default function NewRoomPage() {
     const surveyAtSubmit = surveyDeadline(startDate, nowAtSubmit);
     const agreed = await confirm({
       title: "방 만들기 전에 확인해 주세요",
-      notes: [
+      // 길게 늘어놓으면 읽지 않고 넘어가서, 한 항목씩 읽고 체크해야 다음이 열리게 한다. 모두 체크해야 확인이 켜진다
+      checks: [
         // 설문 기한은 조율 방에만 있다. 확인을 누르는 지금 시각으로 다시 잰다
         ...(coordinated
           ? [
               // 백엔드: 출발 3일 안 남은 방(capped)은 의견 마감 배치(RoomRepository.findRoomIdsPastOpinionDeadline)를 타지 않아
               // 출발일 0시까지 전원이 제출해야 설문이 마감되고, 못 모이면 D-day 최종 집계에서 방이 닫힌다(AgendaService.runFinalTally).
               // 여유가 있는 방(!capped)은 기한까지 제출 0건이면 닫히고, 1건 이상이면 안 낸 사람을 빼고 마감된다(Room.closeSurveyIfReady)
-              <ConfirmNote key="survey" head="설문 기한">
-                {surveyDeadlineLabel(startDate, nowAtSubmit)}이에요.{" "}
-                {surveyAtSubmit.capped
-                  ? "출발일 0시까지 모두 설문을 내지 않거나, 일정이 확정되지 않으면 방이 닫혀요."
-                  : "기한까지 아무도 설문을 내지 않거나, 출발일 0시까지 일정이 확정되지 않으면 방이 닫혀요."}
-              </ConfirmNote>,
-              <ConfirmNote key="place" head="가고 싶은 곳 응답 기한">
-                후보마다 출발까지 남은 시간의 1/3(최소 6시간, 최대 7일) 동안 응답을 받아요. 기한이 지나면 응답 안 한 멤버는 미응답이 되고, 최소 2명이 응답하고 응답자 과반수가 가고 싶어할 때 확정돼요(멤버가 1명인 방은 혼자 눌러도 확정돼요).
-              </ConfirmNote>,
+              {
+                head: "설문 기한",
+                body: (
+                  <>
+                    {surveyDeadlineLabel(startDate, nowAtSubmit)}이에요.{" "}
+                    {surveyAtSubmit.capped
+                      ? "출발일 0시까지 모두 설문을 내지 않거나, 일정이 확정되지 않으면 방이 닫혀요."
+                      : "기한까지 아무도 설문을 내지 않거나, 출발일 0시까지 일정이 확정되지 않으면 방이 닫혀요."}
+                  </>
+                ),
+              },
+              {
+                head: "가고 싶은 곳 응답 기한",
+                body: "후보마다 출발까지 남은 시간의 1/3(최소 6시간, 최대 7일) 동안 응답을 받아요. 기한이 지나면 응답 안 한 멤버는 미응답이 되고, 최소 2명이 응답하고 응답자 과반수가 가고 싶어할 때 확정돼요(멤버가 1명인 방은 혼자 눌러도 확정돼요).",
+              },
             ]
           : []),
-        <ConfirmNote key="fixed" head="만든 뒤에는 못 바꿔요">
-          방 이름, 여행지, 날짜, 방 종류는 바꿀 수 없어요.
-        </ConfirmNote>,
-        <ConfirmNote key="limit" head="인원">
-          한 방에 10명까지 들어올 수 있어요.
-        </ConfirmNote>,
+        { head: "만든 뒤에는 못 바꿔요", body: "방 이름, 여행지, 날짜, 방 종류는 바꿀 수 없어요." },
+        { head: "인원", body: "한 방에 10명까지 들어올 수 있어요." },
       ],
       confirmLabel: "확인",
       cancelLabel: "취소",
