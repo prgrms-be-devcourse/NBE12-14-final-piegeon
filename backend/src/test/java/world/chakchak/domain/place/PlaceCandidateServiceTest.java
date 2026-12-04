@@ -502,6 +502,27 @@ class PlaceCandidateServiceTest {
             }
 
             @Test
+            @DisplayName("카드마다 그 후보의 코멘트 수가 담기고, 다른 후보나 다른 방의 코멘트는 세지 않는다")
+            void countsCommentsPerCard() {
+                Room room = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3));
+                RoomMember minsu = saveMember(room, "민수");
+                RoomMember jiyoung = saveMember(room, "지영");
+                long talked = register(minsu, "place-1").placeId();
+                long quiet = register(minsu, "place-2").placeId();
+                comment(minsu, talked, "아침에 가요");
+                comment(jiyoung, talked, "좋아요");
+                Room otherRoom = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3));
+                RoomMember outsider = saveMember(otherRoom, "철수");
+                comment(outsider, register(outsider, "place-1").placeId(), "다른 방");
+
+                List<PlaceCandidateItem> cards = getBoard(minsu).candidates();
+
+                assertThat(cards)
+                        .extracting(PlaceCandidateItem::placeId, PlaceCandidateItem::commentCount)
+                        .containsExactlyInAnyOrder(tuple(talked, 2L), tuple(quiet, 0L));
+            }
+
+            @Test
             @DisplayName("나간 멤버는 인원에서 빠지고, 한도는 여행 일수 × 10이다")
             void excludesLeftMembersFromCount() {
                 Room room = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 5));
