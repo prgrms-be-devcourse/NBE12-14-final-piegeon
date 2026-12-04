@@ -585,8 +585,9 @@ textarea.memo-input { min-height: 4.5em; max-height: 16em; }
 .dl-foot { margin: 0; font-size: 16px; line-height: 1.55; color: var(--ink-2); }
 /* details는 브라우저에 따라 flex가 먹지 않아 간격을 margin으로 준다 */
 .dl-more > * + * { margin-top: 10px; }
-/* 글씨가 커져 두 줄이 되면 둘째 줄이 ▸ 아래가 아니라 글자 시작에 맞게 들여 쓴다 */
-.dl-more summary { cursor: pointer; font-size: 16px; color: var(--ink-2); list-style: none; width: fit-content; padding-left: 1em; text-indent: -1em; }
+.dl-more summary { cursor: pointer; font-size: 13px; color: var(--ink-2); list-style: none; width: fit-content; }
+/* 응답 기한 안내 안의 접기 글씨만 16px로 키우고, 두 줄이 되면 둘째 줄이 ▸ 아래가 아니라 글자 시작에 맞게 들여 쓴다 */
+.dl-rule .dl-more summary { font-size: 16px; padding-left: 1em; text-indent: -1em; }
 .dl-more summary::-webkit-details-marker { display: none; }
 .dl-more summary::before { content: "▸ "; color: var(--accent); }
 .dl-more[open] summary::before { content: "▾ "; }
