@@ -27,7 +27,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import world.chakchak.IntegrationTest;
 import world.chakchak.domain.place.dto.GooglePlace;
 import world.chakchak.domain.place.dto.PlaceSearchResult;
@@ -43,7 +42,7 @@ class PlaceSearchApiIntegrationTest {
 
     @Autowired private JdbcTemplate jdbcTemplate;
 
-    @MockitoBean private PlaceSearchClient placeSearchClient;
+    @Autowired private PlaceSearchClient placeSearchClient;
 
     private final HttpClient client = HttpClient.newHttpClient();
 

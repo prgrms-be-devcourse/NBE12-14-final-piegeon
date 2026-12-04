@@ -28,7 +28,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -99,7 +98,7 @@ class PlaceCandidateServiceTest {
     private static final long HOLD_MILLIS = 500;
     private static final long WAIT_SECONDS = 10;
 
-    @MockitoBean private PlaceSearchClient placeSearchClient;
+    @Autowired private PlaceSearchClient placeSearchClient;
 
     @BeforeEach
     void stubGoogle() {

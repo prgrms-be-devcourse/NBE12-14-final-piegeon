@@ -21,7 +21,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import world.chakchak.IntegrationTest;
@@ -42,7 +41,6 @@ import world.chakchak.domain.user.entity.User;
 import world.chakchak.domain.user.repository.UserRepository;
 
 @IntegrationTest
-@TestPropertySource(properties = "spring.jpa.properties.hibernate.generate_statistics=true")
 class SummaryApiIntegrationTest {
 
     private static final String PASSWORD = "password123!";
@@ -168,13 +166,19 @@ class SummaryApiIntegrationTest {
 
                 Statistics statistics =
                         entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+                // 통계는 이 요청 동안만 켠다. 설정으로 켜면 이 클래스만 컨텍스트를 새로 띄운다
                 statistics.clear();
+                statistics.setStatisticsEnabled(true);
                 LocalDateTime requestStartedAt = LocalDateTime.now(clock);
-
-                HttpResponse<String> response =
-                        get("/api/rooms/" + room.getId() + "/summary", cookie);
+                HttpResponse<String> response;
+                long summaryStatementCount;
+                try {
+                    response = get("/api/rooms/" + room.getId() + "/summary", cookie);
+                    summaryStatementCount = statistics.getPrepareStatementCount();
+                } finally {
+                    statistics.setStatisticsEnabled(false);
+                }
                 LocalDateTime requestFinishedAt = LocalDateTime.now(clock);
-                long summaryStatementCount = statistics.getPrepareStatementCount();
 
                 assertThat(response.statusCode()).isEqualTo(200);
                 JsonNode body = objectMapper.readTree(response.body());
