@@ -556,35 +556,37 @@ textarea.memo-input { min-height: 4.5em; max-height: 16em; }
   container-type: inline-size; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 14px 19px; border-radius: 14px;
   box-shadow: inset 0 0 0 1px var(--line), inset 3px 0 0 var(--accent); color: var(--ink); text-align: left;
 }
-.dl-kicker { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--accent); }
-.dl-title { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.45; }
+.dl-kicker { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--accent); }
+.dl-title { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.45; }
 .dl-title b { color: var(--accent); font-weight: 700; }
-.dl-sub { margin: -6px 0 0; }
-.dl-points { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
-.dl-points li { position: relative; padding-left: 14px; }
-.dl-points li::before { content: ""; position: absolute; left: 2px; top: 0.62em; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+/* 규칙 안내는 꼭 읽어야 해서 본문 글씨를 16px(1rem) 아래로 줄이지 않는다. .small(13px)보다 뒤에 와서 덮는다 */
+.dl-sub { margin: -6px 0 0; font-size: 16px; }
+.dl-points { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 16px; line-height: 1.55; color: var(--ink-2); }
+.dl-points li { position: relative; padding-left: 16px; }
+.dl-points li::before { content: ""; position: absolute; left: 2px; top: 0.62em; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 /* 목록 문장 안의 버튼 이름 등은 굵게 하지 않는다. 굵은 글씨는 제목·칸 이름만 */
 .dl-points b { color: var(--ink); font-weight: inherit; }
 .dl-phases {
   list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
   border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); overflow: hidden;
 }
-.dl-phases li { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; min-width: 0; font-size: 12px; line-height: 1.4; color: var(--ink-2); }
+.dl-phases li { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; min-width: 0; font-size: 15px; line-height: 1.4; color: var(--ink-2); }
 .dl-phases li + li { border-left: 1px solid var(--line); }
-.dl-phases .len { font-size: 14px; font-weight: 600; color: var(--ink); }
+.dl-phases .len { font-size: 17px; font-weight: 600; color: var(--ink); }
 .dl-phases li[aria-current="step"] { background: var(--accent-soft); color: var(--accent-strong); }
 .dl-phases li[aria-current="step"] .len { color: var(--accent); }
 .dl-phases li.past { opacity: 0.45; }
-.dl-now { align-self: flex-start; font-size: 11px; font-weight: 700; color: var(--accent); }
+.dl-now { align-self: flex-start; font-size: 14px; font-weight: 700; color: var(--accent); }
 @container (max-width: 560px) {
   .dl-phases { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dl-phases li:nth-child(3) { border-left: 0; }
   .dl-phases li:nth-child(n + 3) { border-top: 1px solid var(--line); }
 }
-.dl-foot { margin: 0; font-size: 12px; line-height: 1.5; color: var(--ink-2); }
+.dl-foot { margin: 0; font-size: 16px; line-height: 1.55; color: var(--ink-2); }
 /* details는 브라우저에 따라 flex가 먹지 않아 간격을 margin으로 준다 */
 .dl-more > * + * { margin-top: 10px; }
-.dl-more summary { cursor: pointer; font-size: 13px; color: var(--ink-2); list-style: none; width: fit-content; }
+/* 글씨가 커져 두 줄이 되면 둘째 줄이 ▸ 아래가 아니라 글자 시작에 맞게 들여 쓴다 */
+.dl-more summary { cursor: pointer; font-size: 16px; color: var(--ink-2); list-style: none; width: fit-content; padding-left: 1em; text-indent: -1em; }
 .dl-more summary::-webkit-details-marker { display: none; }
 .dl-more summary::before { content: "▸ "; color: var(--accent); }
 .dl-more[open] summary::before { content: "▾ "; }
@@ -1151,10 +1153,26 @@ dialog.confirm[open] { animation: cf-pop 0.18s ease-out; }
   display: flex; flex-direction: column; gap: 4px;
   word-break: keep-all; text-wrap: pretty;
 }
-/* 안내가 여러 개라 머리말을 붙인 경우(방 만들기). 전부 분홍 굵은 글씨면 읽히지 않아서, 머리말만 칸 이름처럼 두고 본문은 보통 글씨로 쓴다 */
-.cf-notes:has(.cf-note-head) { gap: 12px; }
-.cf-note-head { display: block; color: var(--ink); font-size: 14px; font-weight: 600; }
-.cf-note-body { display: block; color: var(--ink); font-size: 14px; font-weight: 400; line-height: 1.55; }
+/* 하나씩 체크하는 안내(방 만들기). 한 항목만 펼쳐 보이고 체크한 항목은 머리말 한 줄로 접는다. 글씨는 16px 아래로 줄이지 않는다 */
+.cf-checks { display: flex; flex-direction: column; gap: 10px; }
+.cf-progress { margin: 0; font-size: 15px; color: var(--ink-2); }
+.cf-progress b { color: var(--accent); font-weight: 600; }
+.cf-check-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.cf-check-open { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border-radius: 14px; box-shadow: inset 0 0 0 2px var(--accent); }
+.cf-check-head { font-size: 17px; font-weight: 600; }
+.cf-check-body { font-size: 16px; line-height: 1.6; word-break: keep-all; text-wrap: pretty; }
+.cf-check-box {
+  display: flex; align-items: center; gap: 10px; min-height: 48px; margin-top: 6px; padding: 0 14px; border-radius: 12px;
+  background: var(--accent-soft); color: var(--accent-strong); font-size: 16px; cursor: pointer;
+}
+.cf-check-box input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); flex: none; }
+.cf-check-done {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 0 16px;
+  border: 0; border-radius: 14px; background: transparent; box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink-2); font: inherit; font-size: 16px; text-align: left; cursor: pointer;
+}
+.cf-check-done:hover { color: var(--ink); }
+.cf-check-mark { color: var(--accent); flex: none; }
 .cf-acts { display: flex; gap: 8px; margin-top: 14px; }
 .cf-acts .btn { flex: 1; }
 @media (prefers-reduced-motion: reduce) { dialog.confirm[open] { animation: none; } }

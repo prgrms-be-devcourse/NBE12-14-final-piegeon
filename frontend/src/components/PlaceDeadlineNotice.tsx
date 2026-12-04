@@ -68,7 +68,8 @@ function PhaseStrip({ startDate, now }: { startDate: string; now: string }) {
 
 /**
  * 조율 방 장소 후보의 응답 기한과 미응답 처리 안내. 자유 방에는 기한이 없어서 부르는 쪽에서 조율 방일 때만 그린다.
- * - create: 방 만들기 폼. 고른 출발일로 바로 다시 계산하고, 구간 표를 펼쳐 둔다
+ * - create: 방 만들기 폼. 고른 출발일로 바로 다시 계산한 기한만 보이고, 규칙과 구간 표는 접어 둔다.
+ *   만들기를 누르면 뜨는 확인창에서 규칙을 한 항목씩 체크하므로 폼에서는 길게 늘어놓지 않는다
  * - room: 장소 탭. 규칙 세 줄을 보여 주고 구간 표는 접어 둔다
  * - compact: 방 홈·초대. 지금 기한과 한 줄 요약, 자세히 보기 링크
  * memberCount: 방 인원을 알면(장소 탭) 기한 뒤 확정 조건을 실제 최소 인원으로 적는다. 1~2명 방은 "최소 2명"이 틀린 안내가 된다
@@ -127,6 +128,25 @@ export function PlaceDeadlineNotice({
         : `${dateTimeLabel(est.deadline)}까지`;
   }
 
+  // 미응답 처리 규칙 세 줄. 장소 탭은 펼쳐 두고, 방 만들기 폼은 확인창에서 따로 체크하므로 접어 둔다
+  const points = (
+    <ul className="dl-points">
+      <li>
+        기한까지 <b>가고 싶어요</b>·<b>별로예요</b>를 누르지 않은 멤버는 자동으로 <b>미응답</b> 처리돼요
+      </li>
+      {memberCount !== undefined && memberCount <= 2 ? (
+        <li>{postDeadlineRuleSentence(memberCount)}</li>
+      ) : (
+        <li>
+          기한이 지나면 &lsquo;모두 가고 싶어요&rsquo; 대신, <b>최소 2명이 응답</b>하고 <b>미응답을 뺀 응답자 과반수</b>가 가고 싶어하면 확정할 수 있어요
+        </li>
+      )}
+      <li>
+        미응답 처리된 뒤에도 확정되기 전까지는 표시를 고르거나 바꿀 수 있어요{placeDeadlineSoloSuffix(memberCount)}
+      </li>
+    </ul>
+  );
+
   return (
     <section className={`dl-rule ${variant}`} aria-label="가고 싶은 곳 응답 기한과 미응답 처리 안내">
       <span className="dl-kicker">
@@ -136,32 +156,18 @@ export function PlaceDeadlineNotice({
       <p className="dl-title">{title}</p>
       <p className="dl-sub small muted">{sub}</p>
 
-      {variant !== "compact" && (
-        <ul className="dl-points">
-          <li>
-            기한까지 <b>가고 싶어요</b>·<b>별로예요</b>를 누르지 않은 멤버는 자동으로 <b>미응답</b> 처리돼요
-          </li>
-          {memberCount !== undefined && memberCount <= 2 ? (
-            <li>{postDeadlineRuleSentence(memberCount)}</li>
-          ) : (
-            <li>
-              기한이 지나면 &lsquo;모두 가고 싶어요&rsquo; 대신, <b>최소 2명이 응답</b>하고 <b>미응답을 뺀 응답자 과반수</b>가 가고 싶어하면 확정할 수 있어요
-            </li>
-          )}
-          <li>
-            미응답 처리된 뒤에도 확정되기 전까지는 표시를 고르거나 바꿀 수 있어요{placeDeadlineSoloSuffix(memberCount)}
-          </li>
-        </ul>
-      )}
+      {variant === "room" && points}
 
       {variant === "create" && (
-        <>
+        <details className="dl-more">
+          <summary>응답 기한 규칙과 구간 보기</summary>
+          {points}
           <PhaseStrip startDate={startDate} now={now} />
           <p className="dl-foot">
             기한은 후보마다 올라온 때부터 따로 계산해요. 출발까지 남은 시간의 1/3(최소 6시간, 최대 7일)이고 출발일 0시를 넘지 않아요. 가고 싶은 곳은 설문과 같이
             정하기가 끝난 뒤 올릴 수 있어서, 늦게 올릴수록 기한이 짧아져요
           </p>
-        </>
+        </details>
       )}
 
       {variant === "room" && (
