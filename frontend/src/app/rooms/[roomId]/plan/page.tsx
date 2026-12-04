@@ -96,19 +96,26 @@ export default function PlanPage() {
   // 표를 받아 정해진 안건(설문에서 의견이 같아 바로 정해진 것과 최종 확정 투표는 뺀다)
   const votedCount =
     agendas.data?.agendas.filter((a) => a.status === "RESOLVED" && a.subject !== "FINAL_PLAN" && a.votedCount > 0).length ?? 0;
-  const createdAt = room.members.reduce<string | null>((min, m) => (min === null || m.joinedAt < min ? m.joinedAt : min), null);
-  // 확정된 방은 여행이 끝나고 14일 뒤 새벽 정리 때 지워진다(RoomRepository.findRoomIdsExpiredForCleanup)
+  // 확정된 방은 여행이 끝나고 14일 뒤 새벽 정리 때 지워진다(RoomRepository.findRoomIdsExpiredForCleanup).
+  // 다만 설문 응답이 0건인 만료 방은 의견 마감 7일 뒤 정리 대상이라 여행 종료 기준 날짜를 보여 주지 않는다
   const removeOn = addDays(room.endDate, 15);
+  const noSurveyExpired = expired && room.opinionDeadlineAt !== null && room.members.every((m) => !m.surveySubmitted);
 
-  // 조율 방이 지나는 단계. 끝난 단계는 날짜를, 지금 단계는 분홍 점으로 보여 준다
+  // 조율 방이 지나는 단계. 끝난 단계는 날짜를, 지금 단계는 분홍 점으로 보여 준다.
+  // 만료된 방은 status가 EXPIRED로 바뀌므로, 안건 해결 여부와 일정 항목 수로 지나온 단계를 판별한다
   const status = room.status;
-  const pastAgenda = status === "PLANNING" || status === "REVIEWING" || status === "FINALIZED";
+  const surveyAgendasResolved = (["BUDGET", "STAY", "PACE"] as const).every(
+    (s) => agendas.data?.agendas.some((a) => a.subject === s && a.status === "RESOLVED") ?? false,
+  );
+  const pastAgenda = status === "PLANNING" || status === "REVIEWING" || status === "FINALIZED" || (expired && surveyAgendasResolved);
+  const scheduleDone = status === "REVIEWING" || finalized || (expired && pastAgenda && itemCount > 0);
   const day = (v: string | null) => (v ? dateLabel(v.slice(0, 10)) : "");
   const steps: { label: string; when: string; state: "done" | "on" | "" }[] = [
-    { label: "여행방을 만들었어요", when: day(createdAt), state: "done" },
+    // 방 생성일은 방장이 나가면 남은 멤버 joinedAt으로 추정할 수 없어 날짜를 숨긴다
+    { label: "여행방을 만들었어요", when: "", state: "done" },
     { label: room.surveyClosedAt ? "설문을 모두 모았어요" : "설문 모으기", when: day(room.surveyClosedAt), state: room.surveyClosedAt ? "done" : status === "SURVEYING" ? "on" : "" },
     { label: pastAgenda ? "갈린 것을 같이 정했어요" : "갈린 것 같이 정하기", when: "", state: pastAgenda ? "done" : room.surveyClosedAt && status === "SURVEYING" ? "on" : "" },
-    { label: status === "REVIEWING" || finalized ? "일정을 짰어요" : "일정 짜기", when: "", state: status === "REVIEWING" || finalized ? "done" : status === "PLANNING" ? "on" : "" },
+    { label: scheduleDone ? "일정을 짰어요" : "일정 짜기", when: "", state: scheduleDone ? "done" : status === "PLANNING" ? "on" : "" },
     {
       label: finalized ? (solo ? "일정을 확정했어요" : `${room.members.length}명이 모두 동의해서 확정됐어요`) : "최종 확정 투표",
       when: day(room.finalizedAt),
@@ -264,29 +271,44 @@ export default function PlanPage() {
             </section>
             <section className="keep-panel" aria-labelledby="pt-side">
               <h2 id="pt-side">{!coordinated ? "지금까지 짠 것" : finalized ? "여기까지 오는 동안" : expired ? "닫히기 전까지" : "확정까지"}</h2>
-              <p className="story-l">
-                {coordinated ? (
-                  <>
-                    {candidateCount === 0 ? (
-                      "아직 올라온 가고 싶은 곳 후보가 없어요."
-                    ) : (
-                      <>
-                        가고 싶은 곳 후보 <b>{candidateCount}곳</b> 중에 <b>{confirmedCount}곳</b>을 {finalized ? "골랐어요" : "확정했어요"}.
-                      </>
-                    )}
-                    {votedCount > 0 && (
-                      <>
-                        {" "}
-                        갈렸던 건 <b>{votedCount}번</b> 투표로 맞췄어요.
-                      </>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    가고 싶은 곳 <b>{candidateCount}곳</b>을 올렸고, 일정에 <b>{itemCount}곳</b>을 넣었어요. 자유 방은 투표 없이 언제든 고칠 수 있어요.
-                  </>
-                )}
-              </p>
+              {(!coordinated || places.data || votedCount > 0) && (
+                <p className="story-l">
+                  {coordinated ? (
+                    <>
+                      {places.data &&
+                        (candidateCount === 0 ? (
+                          "아직 올라온 가고 싶은 곳 후보가 없어요."
+                        ) : confirmedCount === 0 ? (
+                          <>
+                            가고 싶은 곳 후보가 <b>{candidateCount}곳</b> 올라와 있어요.
+                          </>
+                        ) : (
+                          <>
+                            가고 싶은 곳 후보 <b>{candidateCount}곳</b> 중에 <b>{confirmedCount}곳</b>을 {finalized ? "골랐어요" : "확정했어요"}.
+                          </>
+                        ))}
+                      {votedCount > 0 && (
+                        <>
+                          {places.data ? " " : ""}
+                          갈렸던 건 <b>{votedCount}번</b> 투표로 맞췄어요.
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {places.data ? (
+                        <>
+                          가고 싶은 곳 <b>{candidateCount}곳</b>을 올렸고, 일정에 <b>{itemCount}곳</b>을 넣었어요. 자유 방은 투표 없이 언제든 고칠 수 있어요.
+                        </>
+                      ) : (
+                        <>
+                          일정에 <b>{itemCount}곳</b>을 넣었어요. 자유 방은 투표 없이 언제든 고칠 수 있어요.
+                        </>
+                      )}
+                    </>
+                  )}
+                </p>
+              )}
               {!coordinated && (
                 // 자유 방은 거칠 단계가 없어서, 날마다 몇 곳을 넣었는지 보여 준다
                 <ol className="day-fill">
@@ -307,7 +329,7 @@ export default function PlanPage() {
                 <ol className="story-tl">
                   {steps.map((st) => (
                     <li key={st.label} className={st.state}>
-                      <small>{st.when || (st.state === "done" ? "마침" : st.state === "on" ? "지금" : "남음")}</small>
+                      <small>{st.when || (st.state === "done" ? "마침" : st.state === "on" ? "지금" : expired ? "못 함" : "남음")}</small>
                       <span>{st.label}</span>
                     </li>
                   ))}
@@ -337,7 +359,7 @@ export default function PlanPage() {
                     </span>
                     <span>
                       <small>올린 곳</small>
-                      <b>{candidateCount}곳</b>
+                      <b>{places.data ? `${candidateCount}곳` : "-"}</b>
                     </span>
                     <span>
                       <small>일정</small>
@@ -347,7 +369,11 @@ export default function PlanPage() {
                 )}
               </div>
               <p className="story-end small muted">
-                {coordinated && (finalized || expired) ? `이 방은 여행이 끝나고 2주 뒤인 ${dateLabel(removeOn)}에 사라져요` : "일정이 바뀌면 이 포스터도 바로 바뀌어요"}
+                {noSurveyExpired
+                  ? "응답이 남지 않아 닫힌 방은 의견 마감 7일 뒤 자동으로 사라져요"
+                  : coordinated && (finalized || expired)
+                    ? `이 방은 여행이 끝나고 2주 뒤인 ${dateLabel(removeOn)}에 사라져요`
+                    : "일정이 바뀌면 이 포스터도 바로 바뀌어요"}
               </p>
             </section>
           </div>

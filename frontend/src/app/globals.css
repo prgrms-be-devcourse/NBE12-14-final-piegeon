@@ -964,7 +964,8 @@ textarea.memo-input { min-height: 4.5em; max-height: 16em; }
 .pt-stamp b:only-child { font-size: 15px; }
 /* 아직 확정 전이면 찍히지 않은 도장처럼 테두리만 */
 .pt-stamp.soft { background: rgba(17, 17, 20, 0.72); box-shadow: none; border-style: dashed; }
-.pt-credit { position: absolute; right: 16px; bottom: 10px; z-index: 1; font-size: 11px; color: rgba(255, 255, 255, 0.6); text-decoration: none; }
+/* 제목(.pt-ttl, margin-top: -84px)이 여러 줄이어도 겹쳐 가려지지 않게 위쪽에 띄우고 z-index를 높인다 */
+.pt-credit { position: absolute; right: 20px; bottom: 96px; z-index: 2; font-size: 11px; color: rgba(255, 255, 255, 0.72); text-decoration: none; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7); }
 .pt-credit:hover { color: #fff; }
 .pt-ttl { position: relative; z-index: 1; margin-top: -84px; padding: 0 26px; }
 .pt-ttl h2 { margin: 0; font-size: 36px; font-weight: 700; line-height: 1.1; overflow-wrap: anywhere; text-wrap: balance; }
