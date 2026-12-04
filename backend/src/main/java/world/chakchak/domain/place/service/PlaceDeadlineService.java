@@ -95,7 +95,7 @@ public class PlaceDeadlineService {
                     candidate.getId(),
                     EventKind.PLACE_DEADLINE_PROCESSED,
                     ActionStatus.UPDATE,
-                    candidate.getName() + ": 투표 기한이 지나 미응답 처리됐어요");
+                    candidate.getName() + ": 응답 기한이 지나 미응답 처리됐어요");
         }
     }
 

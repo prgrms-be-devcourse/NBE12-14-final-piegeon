@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { BrandMark } from "@/components/BrandMark";
+import { useConfirm } from "@/components/ConfirmDialog";
 import { ROOM_TYPE_LABEL, RoomProvider, findMyMember, isCoordinated, useRoomEvents } from "@/components/room";
 import { CopyButton, Loading, Notice, PlaneIcon, ThemeToggle } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
@@ -20,6 +21,8 @@ export default function RoomLayout({ children }: { children: React.ReactNode }) 
   const coordinated = room.data ? isCoordinated(room.data) : false;
   const agendas = useApi(coordinated ? `agendas:${roomId}` : null, () => api.agendas(roomId), { live: true, topic: topics.agendas });
   const [leaveError, setLeaveError] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const { confirm, dialog } = useConfirm();
   useRoomEvents(roomId, Boolean(room.data));
 
   const value = useMemo(() => {
@@ -37,7 +40,10 @@ export default function RoomLayout({ children }: { children: React.ReactNode }) 
     return (
       <main className="page" style={{ maxWidth: 560 }}>
         <Notice kind="err">
-          {room.error.code === "FORBIDDEN" ? "이 방의 멤버가 아니에요. 초대 링크로 들어와 주세요." : room.error.message}
+          {/* 나간 사람과 처음 온 사람 모두 같은 응답이라 둘 다 맞는 말로 쓴다 */}
+          {room.error.code === "FORBIDDEN"
+            ? "이 방의 멤버가 아니에요. 초대받았다면 초대 링크로 들어와 주세요. 한 번 나간 방에는 다시 들어올 수 없어요."
+            : room.error.message}
         </Notice>
         <Link href="/rooms" className="btn btn-line">
           내 여행방으로
@@ -45,7 +51,26 @@ export default function RoomLayout({ children }: { children: React.ReactNode }) 
       </main>
     );
   }
-  if (!value) return <Loading />;
+  // 내 정보를 못 불러오면 방 화면을 그릴 수 없다. 401은 로그인으로 보내고, 그 밖의 오류는 여기서 알려 다시 시도하게 한다
+  if (me.error && !me.data) {
+    return (
+      <main className="page" style={{ maxWidth: 560 }}>
+        <Notice kind="err">{me.error.message}</Notice>
+        <button type="button" className="btn btn-line" onClick={() => void me.reload()}>
+          다시 시도
+        </button>
+      </main>
+    );
+  }
+  // 방 정보가 오기 전에는 메뉴를 그릴 수 없어서, 본문 자리(.app .main)만 잡고 제목까지 빈 틀로 그린다
+  if (!value)
+    return (
+      <div className="app">
+        <main className="main">
+          <Loading withTitle />
+        </main>
+      </div>
+    );
 
   const r = value.room;
   const base = `/rooms/${roomId}`;
@@ -101,25 +126,41 @@ export default function RoomLayout({ children }: { children: React.ReactNode }) 
             ))}
           </nav>
           <div className="foot">
-            <CopyButton text={inviteUrl} label="초대 링크 복사" />
-            <span className="small muted invite-code" style={{ padding: "0 4px" }}>
-              초대 코드 <b style={{ color: "var(--ink)", letterSpacing: "0.06em" }}>{r.inviteCode}</b>
-            </span>
+            {/* 닫힌 방에는 더 들어올 수 없어서 초대를 숨긴다 */}
+            {r.status !== "EXPIRED" && (
+              <>
+                <CopyButton text={inviteUrl} label="초대 링크 복사" />
+                <span className="small muted invite-code" style={{ padding: "0 4px" }}>
+                  초대 코드 <b style={{ color: "var(--ink)", letterSpacing: "0.06em" }}>{r.inviteCode}</b>
+                </span>
+              </>
+            )}
             <div className="row foot-actions" style={{ justifyContent: "space-between" }}>
               <ThemeToggle />
               <button
                 type="button"
                 className="btn btn-ghost"
+                disabled={leaving}
                 onClick={async () => {
-                  const question = coordinated
-                    ? "이 방에서 나갈까요? 다시 들어올 수 없으며, 내 투표가 지워져 결과가 바로 확정될 수 있어요."
-                    : "이 방에서 나갈까요? 다시 들어올 수 없어요.";
-                  if (!window.confirm(question)) return;
+                  const activeCoordinated = coordinated && r.status !== "FINALIZED" && r.status !== "EXPIRED";
+                  // 조율 중인 방에서 나가면 서버가 내 설문 답, 진행 중인 투표의 내 표, 장소 반응을 지운다(RoomLeaveService)
+                  const ok = await confirm({
+                    title: "이 방에서 나갈까요?",
+                    body: "한 번 나가면 다시 들어올 수 없어요.",
+                    notes: activeCoordinated
+                      ? ["내 설문 답, 진행 중인 투표의 내 표, 가고 싶은 곳에 남긴 반응이 지워져요", "남은 친구들의 표만으로 결과가 바로 정해질 수 있어요"]
+                      : undefined,
+                    confirmLabel: "나가기",
+                  });
+                  if (!ok) return;
+                  setLeaving(true);
+                  setLeaveError(null);
                   try {
                     await api.leave(roomId);
                     router.replace("/rooms");
                   } catch (e) {
                     setLeaveError(errorMessage(e));
+                    setLeaving(false);
                   }
                 }}
               >
@@ -127,6 +168,7 @@ export default function RoomLayout({ children }: { children: React.ReactNode }) 
               </button>
             </div>
             {leaveError && <Notice kind="err">{leaveError}</Notice>}
+            {dialog}
           </div>
         </aside>
         <main className="main">

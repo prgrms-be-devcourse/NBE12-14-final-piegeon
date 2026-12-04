@@ -13,6 +13,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.ClassOrderer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.TestClassOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.TestPropertySource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import world.chakchak.IntegrationTest;
@@ -41,8 +43,10 @@ import world.chakchak.domain.room.repository.RoomMemberRepository;
 import world.chakchak.domain.room.repository.RoomRepository;
 import world.chakchak.domain.user.entity.User;
 import world.chakchak.domain.user.repository.UserRepository;
+import world.chakchak.global.ratelimit.RateLimiter;
 
 @IntegrationTest
+@TestPropertySource(properties = "app.rate-limit.enabled=true")
 class RoomInviteApiIntegrationTest {
 
     private static final String PASSWORD = "password123!";
@@ -57,8 +61,15 @@ class RoomInviteApiIntegrationTest {
     @Autowired private JdbcTemplate jdbcTemplate;
     @Autowired private Clock clock;
     @Autowired private ObjectMapper objectMapper;
+    @Autowired private RateLimiter rateLimiter;
 
     private final HttpClient client = HttpClient.newHttpClient();
+
+    // 테스트끼리 같은 IP(127.0.0.1)라 횟수가 이어지지 않게 비운다
+    @BeforeEach
+    void resetRequestCounts() {
+        rateLimiter.clear();
+    }
 
     @Nested
     @TestClassOrder(ClassOrderer.OrderAnnotation.class)
@@ -174,6 +185,69 @@ class RoomInviteApiIntegrationTest {
                 assertThat(data.path("notJoinableReason").isNull()).isTrue();
                 assertThat(data.path("surveyRequired").booleanValue()).isFalse();
             }
+
+            @Test
+            @DisplayName("설문을 마감한 조율 방은 미리보기에 설문 마감 시각을 준다")
+            void returnsSurveyClosedAtInPreview() throws java.lang.Exception {
+                Room openRoom = saveRoom("설문 중인 방", RoomStatus.SURVEYING);
+                Room closedRoom = saveRoom("설문 마감한 방", RoomStatus.SURVEYING);
+                LocalDateTime closedAt = LocalDateTime.now(clock).withNano(0);
+                jdbcTemplate.update(
+                        "update plan_room set survey_closed_at = ? where id = ?",
+                        closedAt,
+                        closedRoom.getId());
+
+                assertThat(previewData(openRoom, null).path("surveyClosedAt").isNull()).isTrue();
+                assertThat(
+                                LocalDateTime.parse(
+                                        previewData(closedRoom, null)
+                                                .path("surveyClosedAt")
+                                                .stringValue()))
+                        .isEqualTo(closedAt);
+            }
+
+            @Test
+            @DisplayName("만료되거나 정원이 찬 방은 로그인 전에도 합류 불가 사유를 주고 이미 멤버면 들어갈 수 있다고 알린다")
+            void reportsExpiredAndFullRoomsBeforeLogin() throws java.lang.Exception {
+                Room expiredRoom = saveRoom("만료된 방", RoomStatus.EXPIRED);
+                LoginSession expiredMember = login("만료 방 멤버");
+                join(expiredRoom, userRepository.findByEmail(expiredMember.email()).orElseThrow());
+                LoginSession visitor = login("새 방문자");
+
+                JsonNode expiredAnonymous = previewData(expiredRoom, null);
+                JsonNode expiredVisitor = previewData(expiredRoom, visitor.cookie());
+                JsonNode expiredMemberData = previewData(expiredRoom, expiredMember.cookie());
+
+                assertThat(expiredAnonymous.path("joinable").booleanValue()).isFalse();
+                assertThat(expiredAnonymous.path("notJoinableReason").stringValue())
+                        .isEqualTo("ROOM_EXPIRED");
+                assertThat(expiredVisitor.path("joinable").booleanValue()).isFalse();
+                assertThat(expiredVisitor.path("notJoinableReason").stringValue())
+                        .isEqualTo("ROOM_EXPIRED");
+                assertThat(expiredMemberData.path("notJoinableReason").stringValue())
+                        .isEqualTo("ALREADY_MEMBER");
+
+                Room fullRoom = saveRoom("가득 찬 방", RoomStatus.PLANNING);
+                LoginSession fullMember = login("정원 멤버");
+                join(fullRoom, userRepository.findByEmail(fullMember.email()).orElseThrow());
+                for (int memberNumber = 2; memberNumber <= 10; memberNumber++) {
+                    join(fullRoom, saveUser("정원 멤버 " + memberNumber));
+                }
+
+                JsonNode fullAnonymous = previewData(fullRoom, null);
+                JsonNode fullVisitor = previewData(fullRoom, visitor.cookie());
+                JsonNode fullMemberData = previewData(fullRoom, fullMember.cookie());
+
+                assertThat(fullAnonymous.path("memberCount").intValue()).isEqualTo(10);
+                assertThat(fullAnonymous.path("joinable").booleanValue()).isFalse();
+                assertThat(fullAnonymous.path("notJoinableReason").stringValue())
+                        .isEqualTo("ROOM_CAPACITY_EXCEEDED");
+                assertThat(fullVisitor.path("joinable").booleanValue()).isFalse();
+                assertThat(fullVisitor.path("notJoinableReason").stringValue())
+                        .isEqualTo("ROOM_CAPACITY_EXCEEDED");
+                assertThat(fullMemberData.path("notJoinableReason").stringValue())
+                        .isEqualTo("ALREADY_MEMBER");
+            }
         }
 
         @Nested
@@ -181,20 +255,35 @@ class RoomInviteApiIntegrationTest {
         class Exception {
 
             @Test
-            @DisplayName("존재하지 않는 코드는 요청 횟수와 관계없이 404를 반환한다")
-            void rejectsUnknownCodesWithoutRequestLimit() throws java.lang.Exception {
+            @DisplayName("초대 미리보기는 IP당 분당 20회까지 허용하고 21번째 요청을 제한한다")
+            void rejectsInvitePreviewAfterTwentyRequestsPerIp() throws java.lang.Exception {
                 HttpResponse<String> unknownCode = getPreview("MISSING1", null);
                 assertThat(unknownCode.statusCode()).isEqualTo(404);
                 assertThat(objectMapper.readTree(unknownCode.body()).path("code").stringValue())
                         .isEqualTo("INVITE_CODE_NOT_FOUND");
 
-                Room validRoom = saveRoom("미리보기 여행", RoomStatus.PLANNING);
-                for (int requestNumber = 0; requestNumber < 25; requestNumber++) {
-                    boolean invalidCode = requestNumber % 2 == 0;
-                    HttpResponse<String> response =
-                            getPreview(invalidCode ? "NO-CODE1" : validRoom.getInviteCode(), null);
-                    assertThat(response.statusCode()).isEqualTo(invalidCode ? 404 : 200);
+                for (int requestNumber = 1; requestNumber < 20; requestNumber++) {
+                    assertThat(getPreview("MISSING1", null).statusCode()).isEqualTo(404);
                 }
+                HttpResponse<String> limited = getPreview("MISSING1", null);
+                assertThat(limited.statusCode()).isEqualTo(429);
+                assertThat(limited.body()).contains("\"code\":\"TOO_MANY_REQUESTS\"");
+            }
+
+            @Test
+            @DisplayName("신뢰하는 프록시가 전달한 서로 다른 클라이언트 IP는 각각 별도 제한된다")
+            void countsForwardedClientIpsSeparately() throws java.lang.Exception {
+                for (int requestNumber = 0; requestNumber < 20; requestNumber++) {
+                    assertThat(getPreview("MISSING1", null, "198.51.100.10").statusCode())
+                            .isEqualTo(404);
+                    assertThat(getPreview("MISSING1", null, "198.51.100.11").statusCode())
+                            .isEqualTo(404);
+                }
+
+                assertThat(getPreview("MISSING1", null, "198.51.100.10").statusCode())
+                        .isEqualTo(429);
+                assertThat(getPreview("MISSING1", null, "198.51.100.11").statusCode())
+                        .isEqualTo(429);
             }
         }
     }
@@ -326,7 +415,7 @@ class RoomInviteApiIntegrationTest {
                 JsonNode body = objectMapper.readTree(rejected.body());
                 assertThat(body.path("code").stringValue()).isEqualTo("ROOM_CAPACITY_EXCEEDED");
                 assertThat(body.path("message").stringValue())
-                        .isEqualTo("방 정원(최대 10명)이 초과되어 입장할 수 없습니다.");
+                        .isEqualTo("여행방 정원(최대 10명)이 다 차서 들어갈 수 없어요.");
                 assertThat(roomMemberRepository.countByRoom_IdAndLeftAtIsNull(room.getId()))
                         .isEqualTo(10);
             }
@@ -512,12 +601,24 @@ class RoomInviteApiIntegrationTest {
 
     private HttpResponse<String> getPreview(String inviteCode, String cookie)
             throws java.lang.Exception {
+        return getPreview(inviteCode, cookie, null);
+    }
+
+    private HttpResponse<String> getPreview(String inviteCode, String cookie, String forwardedFor)
+            throws java.lang.Exception {
         HttpRequest.Builder builder =
                 HttpRequest.newBuilder(uri("/api/rooms/invites/" + inviteCode)).GET();
         if (cookie != null) {
             builder.header("Cookie", cookie);
         }
+        if (forwardedFor != null) {
+            builder.header("X-Forwarded-For", forwardedFor);
+        }
         return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private JsonNode previewData(Room room, String cookie) throws java.lang.Exception {
+        return objectMapper.readTree(getPreview(room.getInviteCode(), cookie).body()).path("data");
     }
 
     private HttpResponse<String> postJoin(String inviteCode, String cookie)

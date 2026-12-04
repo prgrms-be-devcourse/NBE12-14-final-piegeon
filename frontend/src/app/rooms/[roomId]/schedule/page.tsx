@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { AgendaCard, CommentList } from "@/components/AgendaCard";
 import { CategoryIcon } from "@/components/CategoryIcon";
 import { useConfirm } from "@/components/ConfirmDialog";
@@ -16,6 +16,7 @@ import type {
   DaySnapshot,
   PlaceCandidateItem,
   PlaceCategory,
+  RoomStatus,
   ScheduleBoardResponse,
   ScheduleItemResponse,
   SwapDayResponse,
@@ -23,6 +24,15 @@ import type {
 
 const ITEMS_PER_DAY = 10;
 const VIEW_KEY = "chakchak:schedule-view";
+
+/** 일정을 고칠 수 없는 방 단계별 안내 */
+const READ_ONLY_REASON: Record<RoomStatus, string> = {
+  SURVEYING: "같이 정하기가 끝나면 일정을 짤 수 있어요",
+  PLANNING: "",
+  REVIEWING: "최종 투표 중이라 일정을 고칠 수 없어요",
+  FINALIZED: "일정이 확정돼 고칠 수 없어요",
+  EXPIRED: "방이 닫혀 일정을 고칠 수 없어요",
+};
 
 // 블록 오른쪽에 붙이는 장소 종류 이름. 서버가 주는 이름("명소·문화탐방" 등)은 꼬리표로 쓰기에 길어서 줄인 말을 따로 둔다
 const CATEGORY_TAG: Record<PlaceCategory, string> = { FOOD: "맛집", NATURE: "자연", ACTIVITY: "체험", SHOPPING: "쇼핑", CULTURE: "명소" };
@@ -60,6 +70,15 @@ export default function SchedulePage() {
   const placeWord = coordinated ? "확정된 곳" : "올린 곳";
   const [dayIndex, setDayIndex] = useState(1);
   const [notice, setNotice] = useState<{ kind: "err" | "warn" | "ok"; text: React.ReactNode } | null>(null);
+  // 손가락이나 마우스가 올라가 있거나 초점이 들어간 안내. 그동안은 저절로 닫지 않는다.
+  // 안내 객체로 기억해서, 다음 안내가 오면 자동으로 풀린다(안내가 사라질 때 떠나는 이벤트가 안 올 수 있다)
+  const [heldNotice, setHeldNotice] = useState<typeof notice>(null);
+  // 잘 끝났다는 안내는 5초 뒤 저절로 닫는다. 오류와 주의 안내는 읽고 직접 닫을 때까지 둔다
+  useEffect(() => {
+    if (notice?.kind !== "ok" || heldNotice === notice) return;
+    const t = setTimeout(() => setNotice(null), 5000);
+    return () => clearTimeout(t);
+  }, [notice, heldNotice]);
   const [busy, setBusy] = useState(false);
   const { confirm, dialog } = useConfirm();
   // 고치는 상태로 열린 블록. 한 번에 하나만 연다
@@ -388,11 +407,13 @@ export default function SchedulePage() {
             <b>아직 아무것도 없는 날이에요</b>
             <span>
               {!editable
-                ? "넣은 곳이 없는 날이에요"
+                ? status === "SURVEYING"
+                  ? "같이 정하기가 끝나면 일정을 짤 수 있어요"
+                  : "넣은 곳이 없는 날이에요"
                 : pool.length > 0
-                  ? "아래 '넣을 수 있는 곳'에서 끌어 넣거나 '+ 빈 칸에 넣기'를 눌러 채워요. 쉬는 날로 비워 둬도 돼요"
+                  ? "아래 '넣을 수 있는 곳'에서 장소를 누르거나 '+ 빈 칸에 넣기'를 눌러 채워요. 쉬는 날로 비워 둬도 돼요"
                   : coordinated
-                    ? "'다 같이 가고 싶어요'에 모인 곳을 확정하면 여기에 넣을 수 있어요. 쉬는 날로 비워 둬도 돼요"
+                    ? "가고 싶은 곳에서 장소를 확정하면 여기에 넣을 수 있어요. 쉬는 날로 비워 둬도 돼요"
                     : "가고 싶은 곳에 장소를 올리면 여기에 넣을 수 있어요. 쉬는 날로 비워 둬도 돼요"}
             </span>
           </div>
@@ -430,10 +451,11 @@ export default function SchedulePage() {
                 if (to) void moveToDay(it, d, to);
               }}
               onSave={(time, memo) => change(() => api.updateItem(roomId, it.itemId, time, memo, d.version))}
-              confirmOverwrite={(who) =>
+              confirmOverwrite={(who, overwrites) =>
                 confirm({
                   title: "다른 친구가 바꾼 내용을 덮어쓸까요?",
-                  body: `${who} 방금 ${it.name}의 시간·메모를 바꿨어요. 저장하면 그 내용이 내 입력으로 바뀌어요.`,
+                  body: `${who} 방금 ${it.name}의 ${withObject(overwrites.map((o) => o.label).join("·"))} 바꿨어요. 저장하면 아래처럼 내 입력으로 바뀌어요.`,
+                  notes: overwrites.map((o) => `${o.label}: ${o.from} → ${o.to}`),
                   confirmLabel: "덮어쓰기",
                 })
               }
@@ -505,12 +527,32 @@ export default function SchedulePage() {
     );
   }
 
+  // 고칠 수 있을 때 하루씩 보기의 사용법. 휴대폰에서는 제목 밑에 펼치기엔 길어서 제목 옆 물음표를 눌러야 보인다
+  const guide =
+    shownView === "all" || !editable ? null : coordinated ? (
+      <>
+        하루 10칸까지 시간, 확정된 장소, 메모를 넣어요.{" "}
+        {room.members.length === 1
+          ? "날짜별로 따로 확정하지 않고, 다 짠 뒤 한 번에 확정해요."
+          : "날짜별로 따로 확정하지 않고, 모두 동의해서 한 번에 확정해요."}{" "}
+        블록을 누르면 고치거나 순서와 날짜를 옮길 수 있어요. 컴퓨터에서는 끌어서 옮겨도 돼요
+      </>
+    ) : (
+      <>
+        하루 10칸까지 시간, 올린 장소, 메모를 넣어요. 따로 확정하는 단계 없이 언제든 고칠 수 있어요. 블록을 누르면 고치거나 순서와 날짜를 옮길 수
+        있어요. 컴퓨터에서는 끌어서 옮겨도 돼요
+      </>
+    );
+
   return (
     <>
       <div className="head">
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="head-top">
-            <h1>일정</h1>
+            <span className="head-title">
+              <h1>일정</h1>
+              {guide && <HeadHelp label="일정 화면 사용법">{guide}</HeadHelp>}
+            </span>
             {days.length > 1 && (
               <div className="viewsw" role="group" aria-label="보기 방식">
                 <button type="button" aria-pressed={shownView === "day"} onClick={() => pickView("day")}>
@@ -523,19 +565,16 @@ export default function SchedulePage() {
             )}
           </div>
           {shownView === "all" ? (
-            <p>모든 날의 일정을 한눈에 봐요{editable && ". 고치려면 날짜를 누르거나 '하루씩'으로 바꿔요"}</p>
-          ) : editable && coordinated ? (
             <p>
-              하루 10칸까지 시간, 확정된 장소, 메모를 넣어요. 날짜별로 따로 확정하지 않고, 모두 동의해서 한 번에 확정해요. 블록을 누르면 고칠 수 있고,
-              끌어서 순서와 날짜를 바꿀 수 있어요
+              모든 날의 일정을 한눈에 봐요.{" "}
+              {editable ? "고치려면 날짜를 누르거나 '하루씩'으로 바꿔요" : READ_ONLY_REASON[status]}
             </p>
-          ) : editable ? (
-            <p>
-              하루 10칸까지 시간, 올린 장소, 메모를 넣어요. 따로 확정하는 단계 없이 언제든 고칠 수 있어요. 블록을 누르면 고칠 수 있고, 끌어서 순서와
-              날짜를 바꿀 수 있어요
-            </p>
+          ) : guide ? (
+            <p className="head-desc">{guide}</p>
+          ) : status === "SURVEYING" ? (
+            <p>{READ_ONLY_REASON.SURVEYING}</p>
           ) : (
-            <p>날짜별로 넣은 곳을 확인해요. 지금은 일정을 고칠 수 없어요</p>
+            <p>날짜별로 넣은 곳을 확인해요. {READ_ONLY_REASON[status]}</p>
           )}
         </div>
       </div>
@@ -565,7 +604,13 @@ export default function SchedulePage() {
           자리는 늘 만들어 두고 글만 바꾼다. 안내가 생길 때 자리째 새로 만들면 스크린 리더가 못 읽는 경우가 있다 */}
       <div className={`notice-stick${drag ? " dragging" : ""}`} aria-live={notice?.kind === "err" ? "assertive" : "polite"}>
         {notice && (
-          <div className={`notice ${notice.kind}`}>
+          <div
+            className={`notice ${notice.kind}`}
+            onPointerEnter={() => setHeldNotice(notice)}
+            onPointerLeave={() => setHeldNotice(null)}
+            onFocus={() => setHeldNotice(notice)}
+            onBlur={() => setHeldNotice(null)}
+          >
             <span>{notice.text}</span>
             <button type="button" className="notice-close" onClick={() => setNotice(null)}>
               닫기
@@ -687,8 +732,8 @@ export default function SchedulePage() {
               <h2 id="pool-h">넣을 수 있는 곳</h2>
               <p className="small muted" style={{ margin: "2px 0 0" }}>
                 {day.items.length >= ITEMS_PER_DAY
-                  ? `${day.dayIndex}일차는 10칸이 꽉 찼어요. 다른 날을 고르거나 날짜 카드로 끌어서 넣을 수 있어요`
-                  : `${placeWord}이에요. 누르면 ${day.dayIndex}일차 맨 뒤에 들어가고, 끌어서 원하는 자리나 날짜에 놓을 수 있어요`}
+                  ? `${day.dayIndex}일차는 10칸이 꽉 찼어요${days.length > 1 ? ". 위에서 다른 날을 고르면 그날에 넣을 수 있어요" : ""}`
+                  : `${placeWord}이에요. 누르면 ${day.dayIndex}일차 맨 뒤에 들어가요. 컴퓨터에서는 원하는 자리나 날짜로 끌어 놓아도 돼요`}
               </p>
             </div>
             <Link href={`/rooms/${roomId}/places`} className="btn btn-line btn-sm">
@@ -723,10 +768,18 @@ export default function SchedulePage() {
                       if (busy) return;
                       // 지금 보는 날이 꽉 차도 칩은 다른 날로 끌 수 있어서 흐리게 막지 않고, 눌렀을 때 이유를 알려 준다
                       if (full) {
-                        setNotice({ kind: "warn", text: `${day.dayIndex}일차는 10칸이 꽉 찼어요. 다른 날을 고르거나 날짜 카드로 끌어 주세요.` });
+                        setNotice({ kind: "warn", text: `${day.dayIndex}일차는 10칸이 꽉 찼어요.${days.length > 1 ? " 위에서 다른 날을 골라 넣어 주세요." : ""}` });
                         return;
                       }
-                      void addPlace(p, day, day.items.at(-1)?.itemId ?? null);
+                      // 휴대폰에서는 넣은 하루 카드가 화면 위쪽에 있어 들어간 게 안 보인다. 알림이 없으면 여러 번 눌러 같은 곳이 겹쳐 들어간다
+                      const before = day.items.filter((it) => it.placeId === p.placeId).length;
+                      void addPlace(p, day, day.items.at(-1)?.itemId ?? null).then((added) => {
+                        if (!added) return;
+                        setNotice({
+                          kind: "ok",
+                          text: `${withObject(p.name)} ${day.dayIndex}일차에 넣었어요.${before > 0 ? ` 이 날에 ${before + 1}번 들어 있어요.` : ""}`,
+                        });
+                      });
                     };
                     return (
                       // button은 Firefox에서 끌리지 않아서 div에 버튼 역할을 준다
@@ -779,7 +832,7 @@ export default function SchedulePage() {
           <b>넣을 수 있는 곳이 아직 없어요</b>
           <span>
             {coordinated
-              ? "가고 싶은 곳에서 모두 원하는 곳을 확정하면 일정에 넣을 수 있어요"
+              ? "가고 싶은 곳에서 확정한 장소가 생기면 일정에 넣을 수 있어요"
               : "가고 싶은 곳에서 장소를 올리면 바로 일정에 넣을 수 있어요"}
           </span>
           <Link href={`/rooms/${roomId}/places`} className="btn btn-accent">
@@ -799,7 +852,7 @@ function FinalReview({
   solo,
   onOpened,
 }: {
-  status: string;
+  status: RoomStatus;
   finalAgenda: import("@/lib/types").AgendaListItem | null;
   /** 아직 투표 중인 자유 안건 제목. 최종 투표를 열면 이 안건들은 못 정한 채로 끝난다 */
   openCustomTitles: string[];
@@ -820,27 +873,44 @@ function FinalReview({
     if (status !== "PLANNING") cancel();
   }, [status, cancel]);
 
-  if (status === "REVIEWING" && finalAgenda) {
+  if (status === "SURVEYING") {
+    return <Notice>같이 정하기가 끝나면 일정을 짤 수 있어요.</Notice>;
+  }
+  if (status === "REVIEWING") {
+    const noticeText = !finalAgenda
+      ? "최종 투표 중이라 일정을 고칠 수 없어요."
+      : !finalAgenda.eligible
+        ? "최종 투표 중이라 일정을 고칠 수 없어요. 투표가 열린 뒤에 들어와서 이번 투표에는 참여할 수 없고, 결과만 볼 수 있어요."
+        : finalAgenda.myOptionId !== null
+          ? "최종 투표 중이라 일정을 고칠 수 없어요. 이미 투표해서 다른 친구들을 기다리고 있어요."
+          : "최종 투표 중이라 일정을 고칠 수 없어요. 아래 일정을 보고 동의하거나 반대해 주세요.";
     return (
       <div className="stack">
-        <Notice kind="warn">최종 확정 투표가 열려 있어서 일정을 고칠 수 없어요. 아래 일정을 보고 동의하거나 반대해 주세요.</Notice>
-        <AgendaCard item={finalAgenda} />
+        <Notice kind="warn">{noticeText}</Notice>
+        {finalAgenda && <AgendaCard item={finalAgenda} />}
       </div>
     );
   }
   if (status === "FINALIZED") {
     return (
       <Notice kind="ok">
-        모두 동의해서 일정이 확정됐어요. <Link href={`/rooms/${roomId}/plan`}>확정된 계획 보기</Link>
+        {solo ? "일정이 확정됐어요." : "모두 동의해서 일정이 확정됐어요."}{" "}
+        <Link href={`/rooms/${roomId}/plan`}>확정된 계획 보기</Link>
       </Notice>
     );
   }
-  if (status !== "PLANNING") return null;
+  if (status === "EXPIRED") {
+    return <Notice>방이 닫혀 일정을 고칠 수 없어요.</Notice>;
+  }
   return (
     <section className="card finalbar">
       <div className="stack" style={{ gap: 2 }}>
         <b>일정을 다 짰나요?</b>
-        <span className="small muted">최종 확정 투표를 열면 일정이 잠기고, 모두 동의하면 확정돼요. 한 명이라도 반대하면 다시 고칠 수 있어요</span>
+        <span className="small muted">
+          {solo
+            ? "지금 방에 나 혼자라서 최종 확정을 누르면 바로 일정이 확정돼요. 확정하면 되돌릴 수 없어요"
+            : "최종 확정 투표를 열면 일정이 잠기고, 모두 동의하면 확정돼요. 한 명이라도 반대하면 다시 고칠 수 있어요"}
+        </span>
       </div>
       <button
         type="button"
@@ -923,7 +993,10 @@ function TurnedDown({ agenda }: { agenda: AgendaListItem }) {
         )}
       </div>
       <p className="small muted" style={{ margin: 0 }}>
-        남긴 의견을 보고 일정을 고친 뒤, 아래에서 최종 확정 투표를 다시 열어 주세요
+        {/* 반대 없이 마감된 건 투표하지 않은 친구가 있어서다. 고칠 이유가 의견에 있다고 하면 틀린 말이 된다 */}
+        {rejected
+          ? "남긴 의견을 보고 일정을 고친 뒤, 아래에서 최종 확정 투표를 다시 열어 주세요"
+          : "기한까지 투표하지 않은 친구가 있었어요. 일정을 다시 확인하고, 아래에서 최종 확정 투표를 다시 열어 주세요"}
       </p>
       {comments.loading && <p className="small muted">불러오는 중이에요</p>}
       {comments.error && <Notice kind="err">{comments.error.message}</Notice>}
@@ -1071,8 +1144,8 @@ function SlotEditor({
   onDown: () => void;
   onMoveDay: (dayId: number) => void;
   onSave: (time: string | null, memo: string | null) => Promise<boolean>;
-  /** 고치는 사이 다른 친구가 이 블록을 바꿨을 때, 내 입력으로 덮어쓸지 묻는다. who는 "준호님이"처럼 온다 */
-  confirmOverwrite: (who: string) => Promise<boolean>;
+  /** 고치는 사이 다른 친구가 바꾼 칸을 내가 다르게 고쳤을 때, 덮어쓸지 묻는다. who는 "준호님이"처럼, overwrites는 덮이는 칸과 바뀌는 값이다 */
+  confirmOverwrite: (who: string, overwrites: { label: string; from: string; to: string }[]) => Promise<boolean>;
   onDelete: () => void;
 }) {
   const { roomId, myMember } = useRoom();
@@ -1082,11 +1155,19 @@ function SlotEditor({
   // 저장 요청에는 그날의 최신 버전이 실려서 서버의 버전 검사가 이 경우를 막지 못한다. 그래서 화면에서 직접 비교한다
   const [base, setBase] = useState({ startTime: item.startTime, memo: item.memo });
   const changedByOther = item.startTime !== base.startTime || item.memo !== base.memo;
+  // 내가 손댄 칸. 손대지 않은 칸은 친구가 바꾸면 그 값을 따라가서, 저장할 때 친구 값을 내 옛 값으로 되돌리지 않는다
+  const [touched, setTouched] = useState({ time: false, memo: false });
   // 바꾼 사람 이름. 변경 기록에서 이 블록의 가장 최근 기록을 찾는다
   const [changer, setChanger] = useState<string | null>(null);
   const timeRef = useRef<HTMLInputElement>(null);
   const upRef = useRef<HTMLButtonElement>(null);
   const downRef = useRef<HTMLButtonElement>(null);
+
+  // 서버는 시간과 메모를 늘 함께 받아 통째로 바꾼다. 손대지 않은 칸은 지금 값으로 맞춰 둬야 저장할 때 같이 덮이지 않는다
+  useEffect(() => {
+    if (!touched.time) setTime(item.startTime ?? "");
+    if (!touched.memo) setMemo(item.memo ?? "");
+  }, [item.startTime, item.memo, touched.time, touched.memo]);
 
   useEffect(() => {
     if (!changedByOther) return;
@@ -1124,9 +1205,20 @@ function SlotEditor({
       }}
       onSubmit={async (e) => {
         e.preventDefault();
-        // 고치는 사이 다른 친구가 이 블록을 바꿨으면, 모르고 덮어쓰지 않게 먼저 묻는다
-        if (changedByOther && !(await confirmOverwrite(who))) return;
-        const mine = { startTime: time || null, memo: memo.trim() || null };
+        // 손대지 않은 칸은 입력값이 아니라 지금 값을 그대로 보낸다
+        const mine = {
+          startTime: touched.time ? time || null : item.startTime,
+          memo: touched.memo ? memo.trim() || null : item.memo,
+        };
+        // 친구가 바꾼 칸을 내가 다르게 고쳤으면, 어느 칸이 어떤 값으로 덮이는지 보여 주고 먼저 묻는다
+        const overwrites: { label: string; from: string; to: string }[] = [];
+        if (item.startTime !== base.startTime && mine.startTime !== item.startTime) {
+          overwrites.push({ label: "시간", from: item.startTime ?? "미정", to: mine.startTime ?? "미정" });
+        }
+        if (item.memo !== base.memo && mine.memo !== item.memo) {
+          overwrites.push({ label: "메모", from: item.memo ? `"${item.memo}"` : "비어 있음", to: mine.memo ? `"${mine.memo}"` : "비어 있음" });
+        }
+        if (overwrites.length > 0 && !(await confirmOverwrite(who, overwrites))) return;
         // 내 저장이 성공하면 item이 내 값으로 바뀐다. 그걸 남의 변경으로 보지 않게 기준을 먼저 내 값으로 옮긴다
         const prev = base;
         setBase(mine);
@@ -1152,6 +1244,7 @@ function SlotEditor({
             onClick={() => {
               setTime(item.startTime ?? "");
               setMemo(item.memo ?? "");
+              setTouched({ time: false, memo: false });
               setBase({ startTime: item.startTime, memo: item.memo });
               setChanger(null);
             }}
@@ -1161,21 +1254,26 @@ function SlotEditor({
         </p>
       )}
       <div className="row" style={{ alignItems: "flex-end" }}>
-        <label className="f tm-field">
-          <span className="lb small lb-row">
-            <span>시간 (없어도 돼요)</span>
-            {/* 휴대폰의 시간 고르기에는 비우는 방법이 없는 경우가 있다 */}
-            {time && (
-              <button type="button" className="linkbtn" onClick={() => setTime("")}>
-                지우기
-              </button>
-            )}
-          </span>
-          <input ref={timeRef} className="in" type="time" value={time} onChange={(e) => setTime(e.target.value)} />
-        </label>
+        <TimeField
+          inputRef={timeRef}
+          value={time}
+          onChange={(v) => {
+            setTime(v);
+            setTouched((t) => ({ ...t, time: true }));
+          }}
+        />
         <label className="f grow" style={{ minWidth: 200 }}>
           <span className="lb small">메모 (없어도 돼요)</span>
-          <input className="in" maxLength={200} value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="예: 점심, 예약 12시" />
+          <input
+            className="in"
+            maxLength={200}
+            value={memo}
+            onChange={(e) => {
+              setMemo(e.target.value);
+              setTouched((t) => ({ ...t, memo: true }));
+            }}
+            placeholder="예: 점심, 예약 12시"
+          />
         </label>
       </div>
       <div className="row">
@@ -1293,17 +1391,7 @@ function AddItem({
             </select>
           </label>
         )}
-        <label className="f">
-          <span className="lb small lb-row">
-            <span>시간 (없어도 돼요)</span>
-            {time && (
-              <button type="button" className="linkbtn" onClick={() => setTime("")}>
-                지우기
-              </button>
-            )}
-          </span>
-          <input className="in" type="time" value={time} onChange={(e) => setTime(e.target.value)} />
-        </label>
+        <TimeField value={time} onChange={setTime} />
         <label className="f">
           <span className="lb small">메모 (없어도 돼요)</span>
           <input className="in" maxLength={200} value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="예: 점심, 예약 12시" />
@@ -1318,5 +1406,90 @@ function AddItem({
         </button>
       </div>
     </form>
+  );
+}
+
+/**
+ * 제목 옆 물음표. 누르면 사용법을 말풍선으로 보여 주고, 바깥을 누르거나 Esc를 누르면 닫는다.
+ * 휴대폰에서만 보이고(globals.css .head-help), 컴퓨터에서는 제목 밑 설명(.head-desc)을 그대로 펼쳐 둔다
+ */
+function HeadHelp({ label, children }: { label: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  const id = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <span ref={ref} className="head-help">
+      <button type="button" className="help-q" aria-label={label} aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>
+        ?
+      </button>
+      <span id={id} className="help-tip" role="note" hidden={!open}>
+        {children}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * 일정 블록의 시간 칸. 휴대폰의 시간 고르기에는 비우는 방법이 없는 경우가 있어 '지우기'를 따로 둔다.
+ * 지우기 버튼은 label 밖에 둔다. label 안에 버튼이 있으면 '시간' 글자만 눌러도 지우기가 눌린다.
+ * 휴대폰은 빈 시간 칸에 아무것도 그리지 않아서, 비어 있을 때 누르라는 안내를 칸 안에 겹쳐 보여 준다
+ */
+function TimeField({
+  value,
+  onChange,
+  inputRef,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  inputRef?: React.RefObject<HTMLInputElement | null>;
+}) {
+  const ownRef = useRef<HTMLInputElement>(null);
+  const ref = inputRef ?? ownRef;
+  const id = useId();
+
+  const clear = () => {
+    const el = ref.current;
+    // 시간 고르기가 열린 채로 지우면, 닫히면서 예전 값을 다시 넣는 경우가 있어 먼저 닫는다
+    el?.blur();
+    if (el) el.value = "";
+    onChange("");
+  };
+
+  return (
+    <div className="f tm-field">
+      <span className="lb small lb-row">
+        <label htmlFor={id}>시간 (없어도 돼요)</label>
+        {value && (
+          <button type="button" className="linkbtn" onClick={clear}>
+            지우기
+          </button>
+        )}
+      </span>
+      <span className="tm-wrap">
+        <input ref={ref} id={id} className={value ? "in" : "in tm-blank"} type="time" value={value} onChange={(e) => onChange(e.target.value)} />
+        {!value && (
+          <span className="tm-empty" aria-hidden="true">
+            눌러서 시간 고르기
+          </span>
+        )}
+      </span>
+    </div>
   );
 }

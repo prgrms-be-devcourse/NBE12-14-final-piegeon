@@ -1,9 +1,22 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
+const description = "친구들 의견을 먼저 모으고, 갈리는 것만 같이 정하는 여행 계획";
+
 export const metadata: Metadata = {
+  // 미리보기 이미지 주소를 https://chakchak.world/... 전체 주소로 적기 위한 기준
+  metadataBase: new URL("https://chakchak.world"),
   title: "착착",
-  description: "친구들 의견을 먼저 모으고, 갈리는 것만 같이 정하는 여행 계획",
+  description,
+  // 이미지는 같은 폴더의 opengraph-image.tsx가 만들고 Next가 og:image로 붙인다
+  openGraph: {
+    type: "website",
+    siteName: "착착",
+    title: "착착",
+    description,
+    locale: "ko_KR",
+  },
+  twitter: { card: "summary_large_image" },
 };
 
 export const viewport: Viewport = {

@@ -15,6 +15,7 @@ spring:
       initialize-schema: never
 
 server:
+  forward-headers-strategy: native
   servlet:
     session:
       cookie:

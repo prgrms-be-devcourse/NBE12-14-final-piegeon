@@ -23,6 +23,7 @@ import world.chakchak.domain.survey.errorcode.SurveyFetchErrorCode;
 import world.chakchak.domain.survey.errorcode.SurveySubmitErrorCode;
 import world.chakchak.domain.survey.repository.SurveyResponseRepository;
 import world.chakchak.global.error.BusinessException;
+import world.chakchak.global.error.CommonErrorCode;
 
 @Service
 @RequiredArgsConstructor
@@ -52,6 +53,10 @@ public class SurveyResponseService {
                         .findByRoomMember_Id(member.getId())
                         .orElseThrow(
                                 () -> new BusinessException(SurveyFetchErrorCode.SURVEY_NOT_FOUND));
+        return toResponse(response);
+    }
+
+    private static SurveyMeResponse toResponse(SurveyResponse response) {
         return new SurveyMeResponse(
                 response.getId(),
                 response.getBudget(),
@@ -60,6 +65,26 @@ public class SurveyResponseService {
                 response.getActPrefs().stream().map(SurveyResponseService::option).toList(),
                 response.getAvoidNote(),
                 response.getSubmittedAt());
+    }
+
+    @Transactional(readOnly = true)
+    public SurveyMeResponse getMemberSurvey(Long roomId, Long userId, Long memberId) {
+        RoomMember requester = roomMemberService.getActiveMember(roomId, userId);
+        if (!requester.getRoom().isCoordinated()) {
+            throw new BusinessException(RoomErrorCode.ROOM_TYPE_NOT_SUPPORTED);
+        }
+        if (requester.getRoom().getSurveyClosedAt() == null) {
+            throw new BusinessException(SurveyFetchErrorCode.SURVEY_NOT_CLOSED);
+        }
+        if (!roomMemberService.isActiveMember(roomId, memberId)) {
+            throw new BusinessException(CommonErrorCode.FORBIDDEN);
+        }
+        SurveyResponse response =
+                surveyResponseRepository
+                        .findByRoomMember_Id(memberId)
+                        .orElseThrow(
+                                () -> new BusinessException(SurveyFetchErrorCode.SURVEY_NOT_FOUND));
+        return toResponse(response);
     }
 
     private static SurveyMeResponse.Option option(StayType value) {

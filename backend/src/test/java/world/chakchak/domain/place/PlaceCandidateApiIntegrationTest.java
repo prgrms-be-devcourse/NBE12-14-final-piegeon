@@ -472,7 +472,7 @@ class PlaceCandidateApiIntegrationTest {
                 assertThat(response.statusCode()).isEqualTo(409);
                 assertThat(response.body())
                         .contains("\"code\":\"INSUFFICIENT_RESPONDERS\"")
-                        .contains("최소 2명 이상 응답해야 확정할 수 있어요")
+                        .contains("응답한 사람이 부족해서 아직 확정할 수 없어요.")
                         .contains("\"wantCount\":1")
                         .contains("\"respondedCount\":1")
                         .contains("\"minResponders\":2");
@@ -504,7 +504,7 @@ class PlaceCandidateApiIntegrationTest {
                 assertThat(response.statusCode()).isEqualTo(409);
                 assertThat(response.body())
                         .contains("\"code\":\"MAJORITY_NOT_REACHED\"")
-                        .contains("응답자 과반수가 가고 싶어해야 확정할 수 있어요")
+                        .contains("응답자 과반수가 가고 싶어해야 확정할 수 있어요.")
                         .contains("\"wantCount\":1")
                         .contains("\"respondedCount\":2")
                         .contains("\"minResponders\":2");

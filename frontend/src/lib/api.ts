@@ -118,6 +118,8 @@ export const api = {
   submitSurvey: (roomId: number | string, req: SubmitSurveyRequest) =>
     post<SubmitSurveyResponse>(`${room(roomId)}/survey`, req),
   mySurvey: (roomId: number | string) => get<SurveyMeResponse>(`${room(roomId)}/survey/me`),
+  memberSurvey: (roomId: number | string, memberId: number | string) =>
+    get<SurveyMeResponse>(`${room(roomId)}/survey/members/${memberId}`),
 
   // 같이 정하기
   agendas: (roomId: number | string) => get<AgendaListResponse>(`${room(roomId)}/agendas`),
@@ -218,8 +220,9 @@ export const api = {
     del<void>(`${room(roomId)}/memo-categories/${categoryId}`),
   addMemo: (roomId: number | string, categoryId: number, content: string) =>
     post<MemoResponse>(`${room(roomId)}/memo-categories/${categoryId}/memos`, { content }),
-  updateMemo: (roomId: number | string, memoId: number, content: string) =>
-    patch<MemoResponse>(`${room(roomId)}/memos/${memoId}`, { content }),
+  // version은 고치기 시작할 때 본 메모의 버전. 그사이 다른 멤버가 고쳤으면 409 MEMO_VERSION_CONFLICT
+  updateMemo: (roomId: number | string, memoId: number, content: string, version: number) =>
+    patch<MemoResponse>(`${room(roomId)}/memos/${memoId}`, { content, version }),
   deleteMemo: (roomId: number | string, memoId: number) => del<void>(`${room(roomId)}/memos/${memoId}`),
 
   // 변경 이력

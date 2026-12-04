@@ -239,7 +239,6 @@ function SignupForm() {
             className="in"
             type="password"
             autoComplete="new-password"
-            placeholder="영문·숫자·기호 8자 이상"
             maxLength={64}
             value={password}
             onChange={(e) => {

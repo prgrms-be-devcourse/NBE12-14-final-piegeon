@@ -9,6 +9,11 @@ export interface ConfirmOptions {
   notes?: React.ReactNode[];
   /** 본문 아래에 그릴 추가 내용 (예: 일차 요약) */
   extra?: React.ReactNode;
+  /**
+   * 하나씩 체크해야 하는 안내(방 만들기). 한 번에 한 항목만 펼쳐 보이고, "확인했어요"를 체크하면 다음 항목이 열린다.
+   * 모두 체크해야 확인 버튼이 켜진다. 길게 늘어놓으면 읽지 않고 확인을 눌러서 이렇게 나눴다
+   */
+  checks?: { head: string; body: React.ReactNode }[];
   confirmLabel: string;
   cancelLabel?: string;
 }
@@ -52,16 +57,31 @@ function ConfirmDialog({ options, onClose }: { options: ConfirmOptions; onClose:
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const bodyId = useId();
+  const checks = options.checks ?? [];
+  // 앞에서부터 몇 개를 체크했는지. 체크는 순서대로만 하므로 개수 하나로 충분하다
+  const [checked, setChecked] = useState(0);
+  const allChecked = checked >= checks.length;
+  const okRef = useRef<HTMLButtonElement>(null);
+
+  // 마지막 항목을 체크하면 체크 칸이 사라지니 초점을 켜진 확인 버튼으로 옮긴다
+  useEffect(() => {
+    if (checks.length > 0 && checked === checks.length) okRef.current?.focus();
+  }, [checked, checks.length]);
 
   useEffect(() => {
     const d = ref.current;
-    if (d && !d.open) d.showModal();
+    if (!d || d.open) return;
+    d.showModal();
+    // 되돌릴 수 없는 일이 많아서 Enter를 바로 눌러도 실행되지 않게 한다.
+    // 취소 버튼에 초점을 두면 휴대폰에서 취소에 테두리가 그려져 눌린 것처럼 보여서, 버튼 대신 확인창 자체에 초점을 둔다
+    d.focus();
   }, []);
 
   return (
     <dialog
       ref={ref}
       className="confirm"
+      tabIndex={-1}
       aria-labelledby={titleId}
       aria-describedby={options.body ? bodyId : undefined}
       // Esc를 누르면 브라우저가 닫기 전에 취소로 끝낸다
@@ -91,17 +111,93 @@ function ConfirmDialog({ options, onClose }: { options: ConfirmOptions; onClose:
             ))}
           </ul>
         )}
+        {checks.length > 0 && <CheckList checks={checks} checked={checked} onChange={setChecked} />}
         {options.extra}
         <div className="cf-acts">
-          {/* 되돌릴 수 없는 일이 많아서, Enter를 바로 눌러도 실행되지 않게 취소에 먼저 초점을 둔다 */}
-          <button type="button" className="btn btn-line" autoFocus onClick={() => onClose(false)}>
+          <button type="button" className="btn btn-line" onClick={() => onClose(false)}>
             {options.cancelLabel ?? "취소"}
           </button>
-          <button type="button" className="btn btn-accent" onClick={() => onClose(true)}>
+          <button ref={okRef} type="button" className="btn btn-accent" disabled={!allChecked} onClick={() => onClose(true)}>
             {options.confirmLabel}
           </button>
         </div>
       </div>
     </dialog>
+  );
+}
+
+/**
+ * 하나씩 체크하는 안내 목록. 체크한 항목은 머리말 한 줄로 접고, 다음 항목을 펼친다.
+ * 접힌 항목을 누르면 그 항목부터 다시 펼쳐 읽을 수 있다(그 뒤 체크는 풀린다).
+ */
+function CheckList({
+  checks,
+  checked,
+  onChange,
+}: {
+  checks: { head: string; body: React.ReactNode }[];
+  checked: number;
+  onChange: (next: number) => void;
+}) {
+  const boxRef = useRef<HTMLInputElement>(null);
+  const moved = useRef(false);
+  const left = checks.length - checked;
+
+  // 체크하면 지금 칸이 사라져 초점이 갈 곳을 잃는다. 키보드로도 이어서 체크할 수 있게 다음 칸으로 옮긴다.
+  // 처음 열릴 때는 옮기지 않는다. 확인창 자체에 초점을 두어 Enter를 바로 눌러도 아무 일이 없게 한 것을 지킨다
+  useEffect(() => {
+    if (moved.current) boxRef.current?.focus();
+  }, [checked]);
+
+  return (
+    <div className="cf-checks">
+      <p className="cf-progress" aria-live="polite">
+        <b>{checked}</b> / {checks.length} 확인{left > 0 && <span> · {left}개 남았어요</span>}
+      </p>
+      <ol className="cf-check-list">
+        {checks.map((c, i) => {
+          if (i < checked) {
+            return (
+              <li key={c.head}>
+                <button
+                  type="button"
+                  className="cf-check-done"
+                  aria-label={`${c.head}, 확인함. 누르면 다시 펼쳐요`}
+                  onClick={() => {
+                    moved.current = true;
+                    onChange(i);
+                  }}
+                >
+                  <span>{c.head}</span>
+                  <span className="cf-check-mark" aria-hidden="true">
+                    ✓ 확인
+                  </span>
+                </button>
+              </li>
+            );
+          }
+          // 아직 차례가 아닌 항목은 그리지 않는다. 한 번에 하나만 읽게 한다
+          if (i > checked) return null;
+          return (
+            <li key={c.head} className="cf-check-open">
+              <span className="cf-check-head">{c.head}</span>
+              <span className="cf-check-body">{c.body}</span>
+              <label className="cf-check-box">
+                <input
+                  ref={boxRef}
+                  type="checkbox"
+                  checked={false}
+                  onChange={() => {
+                    moved.current = true;
+                    onChange(i + 1);
+                  }}
+                />
+                확인했어요
+              </label>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }

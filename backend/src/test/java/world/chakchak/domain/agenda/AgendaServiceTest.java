@@ -65,6 +65,7 @@ import world.chakchak.domain.place.service.PlaceDeadlineService;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomMember;
 import world.chakchak.domain.room.entity.RoomStatus;
+import world.chakchak.domain.room.entity.RoomType;
 import world.chakchak.domain.room.errorcode.RoomErrorCode;
 import world.chakchak.domain.room.service.RoomMemberService;
 import world.chakchak.domain.room.service.RoomService;
@@ -1269,8 +1270,9 @@ class AgendaServiceTest {
         class Success {
 
             @Test
-            @DisplayName("표가 갈린 투표 중 항목과 미결 항목을 최다 득표로 결정하고 세 항목이 끝나면 방이 PLANNING이 된다")
-            void talliesSurveyAgendasAndStartsPlanning() {
+            @DisplayName(
+                    "표가 갈린 투표 중 항목과 미결 항목을 최다 득표로 결정하고, 세 항목이 끝나도 D-DAY라 최종 확정을 열 수 없어 방이 EXPIRED가 된다")
+            void talliesSurveyAgendasAndExpiresRoom() {
                 surveyClosed();
                 givenLockedRoomAt(D_DAY);
                 AgendaItem budget = openItem(AgendaSubject.BUDGET);
@@ -1295,7 +1297,7 @@ class AgendaServiceTest {
                 assertThat(budget.getResolvedOptionId()).isEqualTo(high.getId());
                 assertThat(stay.getStatus()).isEqualTo(AgendaStatus.RESOLVED);
                 assertThat(stay.getResolvedOptionId()).isEqualTo(hotel.getId());
-                assertThat(room.getStatus()).isEqualTo(RoomStatus.PLANNING);
+                assertThat(room.getStatus()).isEqualTo(RoomStatus.EXPIRED);
             }
 
             @Test
@@ -1322,7 +1324,6 @@ class AgendaServiceTest {
                 agendaService.runFinalTally(ROOM_ID);
 
                 assertThat(stay.getResolvedOptionId()).isEqualTo(personal.getId());
-                assertThat(room.getStatus()).isEqualTo(RoomStatus.PLANNING);
             }
 
             @Test
@@ -1409,8 +1410,9 @@ class AgendaServiceTest {
             }
 
             @Test
-            @DisplayName("최종 투표에 동의 표가 더 많아도 반대 표가 섞여 있으면 반대로 정하고 방이 PLANNING으로 돌아간다")
-            void returnsToPlanningWhenAnyRejectVote() {
+            @DisplayName(
+                    "최종 투표에 동의 표가 더 많아도 반대 표가 섞여 있으면 반대로 정하고, PLANNING으로 돌아온 방은 확정할 수 없어 EXPIRED가 된다")
+            void expiresWhenAnyRejectVote() {
                 ReflectionTestUtils.setField(room, "status", RoomStatus.REVIEWING);
                 givenLockedRoomAt(D_DAY);
                 AgendaItem finalPlan = openItem(AgendaSubject.FINAL_PLAN);
@@ -1430,13 +1432,13 @@ class AgendaServiceTest {
 
                 assertThat(finalPlan.getStatus()).isEqualTo(AgendaStatus.RESOLVED);
                 assertThat(finalPlan.getResolvedOptionId()).isEqualTo(reject.getId());
-                assertThat(room.getStatus()).isEqualTo(RoomStatus.PLANNING);
+                assertThat(room.getStatus()).isEqualTo(RoomStatus.EXPIRED);
                 assertThat(room.getFinalizedAt()).isNull();
             }
 
             @Test
-            @DisplayName("최종 투표에 표가 없으면 안건은 미결로 끝나고 방이 PLANNING으로 돌아간다")
-            void returnsToPlanningWithoutFinalVotes() {
+            @DisplayName("최종 투표에 표가 없으면 안건은 미결로 끝나고, PLANNING으로 돌아온 방은 확정할 수 없어 EXPIRED가 된다")
+            void expiresWithoutFinalVotes() {
                 ReflectionTestUtils.setField(room, "status", RoomStatus.REVIEWING);
                 givenLockedRoomAt(D_DAY);
                 AgendaItem finalPlan = openItem(AgendaSubject.FINAL_PLAN);
@@ -1446,12 +1448,12 @@ class AgendaServiceTest {
                 agendaService.runFinalTally(ROOM_ID);
 
                 assertThat(finalPlan.getStatus()).isEqualTo(AgendaStatus.EXPIRED);
-                assertThat(room.getStatus()).isEqualTo(RoomStatus.PLANNING);
+                assertThat(room.getStatus()).isEqualTo(RoomStatus.EXPIRED);
             }
 
             @Test
-            @DisplayName("마지막 멤버가 나가 최종 안건이 이미 미결이고 방만 REVIEWING이면 방이 PLANNING으로 돌아간다")
-            void returnsToPlanningWhenFinalPlanAlreadyExpired() {
+            @DisplayName("마지막 멤버가 나가 최종 안건이 이미 미결이고 방만 REVIEWING이면 PLANNING을 거쳐 EXPIRED가 된다")
+            void expiresWhenFinalPlanAlreadyExpired() {
                 ReflectionTestUtils.setField(room, "status", RoomStatus.REVIEWING);
                 givenLockedRoomAt(D_DAY);
                 AgendaItem finalPlan = openItem(AgendaSubject.FINAL_PLAN);
@@ -1461,24 +1463,80 @@ class AgendaServiceTest {
                 agendaService.runFinalTally(ROOM_ID);
 
                 assertThat(finalPlan.getStatus()).isEqualTo(AgendaStatus.EXPIRED);
-                assertThat(room.getStatus()).isEqualTo(RoomStatus.PLANNING);
+                assertThat(room.getStatus()).isEqualTo(RoomStatus.EXPIRED);
                 verifyNoInteractions(voteRepository);
             }
 
             @Test
-            @DisplayName("이미 PLANNING이 된 방은 다시 집계해도 바뀌지 않는다")
-            void doesNothingForPlanningRoom() {
+            @DisplayName("D-DAY에 PLANNING인 조율 방은 최종 확정 투표를 열 수 없어 EXPIRED가 되고 방 만료를 알린다")
+            void expiresPlanningRoom() {
                 ReflectionTestUtils.setField(room, "status", RoomStatus.PLANNING);
                 givenLockedRoomAt(D_DAY);
 
                 agendaService.runFinalTally(ROOM_ID);
 
-                assertThat(room.getStatus()).isEqualTo(RoomStatus.PLANNING);
-                verifyNoInteractions(agendaItemRepository, voteRepository);
+                assertThat(room.getStatus()).isEqualTo(RoomStatus.EXPIRED);
+                verify(agendaChangePublisher).roomExpired(room);
+                verifyNoMoreInteractions(agendaChangePublisher);
+                verifyNoInteractions(voteRepository);
             }
 
             @Test
-            @DisplayName("D-DAY 집계로 설문 항목이 결정되면 시스템을 행위자로 항목마다 결정 기록을 남기고 세 항목이 끝나면 조율 완료를 남긴다")
+            @DisplayName("PLANNING 조율 방을 만료할 때 투표 중인 자유 안건은 미결로 끝내고 기록을 남긴다")
+            void expiresVotingCustomAgendaWhenPlanningRoomExpires() {
+                ReflectionTestUtils.setField(room, "status", RoomStatus.PLANNING);
+                givenLockedRoomAt(D_DAY);
+                AgendaItem custom = openItem(AgendaSubject.CUSTOM);
+                given(agendaItemRepository.findAllByRoomIdAndStatus(ROOM_ID, AgendaStatus.VOTING))
+                        .willReturn(List.of(custom));
+
+                agendaService.runFinalTally(ROOM_ID);
+
+                assertThat(custom.getStatus()).isEqualTo(AgendaStatus.EXPIRED);
+                assertThat(room.getStatus()).isEqualTo(RoomStatus.EXPIRED);
+                InOrder order = inOrder(agendaChangePublisher);
+                order.verify(agendaChangePublisher).expired(null, custom);
+                order.verify(agendaChangePublisher).roomExpired(room);
+            }
+
+            @Test
+            @DisplayName("자유 방은 D-DAY가 지나도 PLANNING 그대로 둔다")
+            void leavesFreeRoomAsIs() {
+                Room free =
+                        Room.create(
+                                "자유 여행",
+                                "부산",
+                                LocalDate.of(2027, 7, 1),
+                                LocalDate.of(2027, 7, 3),
+                                "FREE1234",
+                                RoomType.FREE,
+                                clockAt(NOW.minusDays(3)));
+                ReflectionTestUtils.setField(free, "id", ROOM_ID);
+                given(roomService.getForUpdate(ROOM_ID)).willReturn(free);
+                given(clock.instant()).willReturn(D_DAY.atZone(SEOUL).toInstant());
+                given(clock.getZone()).willReturn(SEOUL);
+
+                agendaService.runFinalTally(ROOM_ID);
+
+                assertThat(free.getStatus()).isEqualTo(RoomStatus.PLANNING);
+                verifyNoInteractions(agendaItemRepository, voteRepository, agendaChangePublisher);
+            }
+
+            @Test
+            @DisplayName("이미 FINALIZED인 방은 다시 집계해도 바뀌지 않는다")
+            void doesNothingForFinalizedRoom() {
+                ReflectionTestUtils.setField(room, "status", RoomStatus.FINALIZED);
+                givenLockedRoomAt(D_DAY);
+
+                agendaService.runFinalTally(ROOM_ID);
+
+                assertThat(room.getStatus()).isEqualTo(RoomStatus.FINALIZED);
+                verifyNoInteractions(agendaItemRepository, voteRepository, agendaChangePublisher);
+            }
+
+            @Test
+            @DisplayName(
+                    "D-DAY 집계로 설문 항목이 결정되면 시스템을 행위자로 항목마다 결정 기록을 남기고, 세 항목이 끝나면 조율 완료를 남긴 뒤 방 만료를 알린다")
             void recordsFinalTallyResolutions() {
                 surveyClosed();
                 givenLockedRoomAt(D_DAY);
@@ -1498,6 +1556,7 @@ class AgendaServiceTest {
                 order.verify(agendaChangePublisher).resolved(null, budget, high);
                 order.verify(agendaChangePublisher).resolved(null, stay, hotel);
                 order.verify(agendaChangePublisher).coordinationCompleted(room, null);
+                order.verify(agendaChangePublisher).roomExpired(room);
                 verifyNoMoreInteractions(agendaChangePublisher);
             }
 
@@ -1559,7 +1618,7 @@ class AgendaServiceTest {
             }
 
             @Test
-            @DisplayName("D-DAY 최종 투표에 표가 없으면 시스템을 행위자로 미결 기록을 남긴다")
+            @DisplayName("D-DAY 최종 투표에 표가 없으면 시스템을 행위자로 미결 기록을 남기고 방 만료를 알린다")
             void recordsFinalPlanExpiredByFinalTally() {
                 ReflectionTestUtils.setField(room, "status", RoomStatus.REVIEWING);
                 givenLockedRoomAt(D_DAY);
@@ -1569,12 +1628,14 @@ class AgendaServiceTest {
 
                 agendaService.runFinalTally(ROOM_ID);
 
-                verify(agendaChangePublisher).expired(null, finalPlan);
+                InOrder order = inOrder(agendaChangePublisher);
+                order.verify(agendaChangePublisher).expired(null, finalPlan);
+                order.verify(agendaChangePublisher).roomExpired(room);
                 verifyNoMoreInteractions(agendaChangePublisher);
             }
 
             @Test
-            @DisplayName("마지막 멤버가 나가 이미 미결인 최종 안건은 D-DAY 집계에서 기록을 다시 남기지 않는다")
+            @DisplayName("마지막 멤버가 나가 이미 미결인 최종 안건은 D-DAY 집계에서 기록을 다시 남기지 않고 방 만료만 알린다")
             void skipsRecordForAlreadyExpiredFinalPlan() {
                 ReflectionTestUtils.setField(room, "status", RoomStatus.REVIEWING);
                 givenLockedRoomAt(D_DAY);
@@ -1584,7 +1645,8 @@ class AgendaServiceTest {
 
                 agendaService.runFinalTally(ROOM_ID);
 
-                verifyNoInteractions(agendaChangePublisher);
+                verify(agendaChangePublisher).roomExpired(room);
+                verifyNoMoreInteractions(agendaChangePublisher);
             }
         }
 

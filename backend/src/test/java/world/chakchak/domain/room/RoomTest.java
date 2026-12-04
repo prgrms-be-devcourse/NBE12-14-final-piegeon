@@ -282,6 +282,16 @@ class RoomTest {
 
                 assertThat(room.getStatus()).isEqualTo(RoomStatus.EXPIRED);
             }
+
+            @Test
+            @DisplayName("D-DAY까지 최종 확정하지 못한 PLANNING 조율 방은 EXPIRED가 된다")
+            void expiresPlanningRoom() {
+                Room room = roomIn(RoomStatus.PLANNING);
+
+                room.expire();
+
+                assertThat(room.getStatus()).isEqualTo(RoomStatus.EXPIRED);
+            }
         }
 
         @Nested
@@ -323,9 +333,18 @@ class RoomTest {
             }
 
             @Test
-            @DisplayName("SURVEYING이 아닌 방은 EXPIRED로 바꿀 수 없다")
-            void rejectsExpireOutsideSurveying() {
-                Room room = roomIn(RoomStatus.PLANNING);
+            @DisplayName("SURVEYING·PLANNING이 아닌 방은 EXPIRED로 바꿀 수 없다")
+            void rejectsExpireOutsideSurveyingOrPlanning() {
+                Room room = roomIn(RoomStatus.REVIEWING);
+
+                assertThatThrownBy(room::expire).isInstanceOf(IllegalStateException.class);
+                assertThat(room.getStatus()).isEqualTo(RoomStatus.REVIEWING);
+            }
+
+            @Test
+            @DisplayName("자유 방은 확정 단계가 없어 EXPIRED로 바꿀 수 없다")
+            void rejectsExpireFreeRoom() {
+                Room room = roomOf(RoomType.FREE);
 
                 assertThatThrownBy(room::expire).isInstanceOf(IllegalStateException.class);
                 assertThat(room.getStatus()).isEqualTo(RoomStatus.PLANNING);
