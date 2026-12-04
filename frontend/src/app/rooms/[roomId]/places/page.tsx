@@ -407,6 +407,13 @@ function kstEpochDiff(value: string): number {
  * showDeadline: 기한 꼬리표는 방이 PLANNING일 때만 보인다. 최종 투표(REVIEWING) 중에는 기한이 멈췄다가 돌아올 때 늘어나고,
  * 확정·종료된 방에서는 더 이상 표시·확정을 할 수 없어서 남은 시간이나 "과반수 확정 가능"이 틀린 안내가 된다
  */
+/** 카드에 보이는 주소 글자 수. 넘으면 뒤를 "..."으로 줄이고, 전체 주소는 마우스를 올리면 보인다 */
+const ADDRESS_MAX = 25;
+
+function shortAddress(address: string) {
+  return address.length > ADDRESS_MAX ? `${address.slice(0, ADDRESS_MAX)}...` : address;
+}
+
 function PlaceCard({
   item,
   active,
@@ -420,12 +427,22 @@ function PlaceCard({
   memberCount?: number;
   onOpen: () => void;
 }) {
+  const confirmed = item.stage === "CONFIRMED";
+  const commented = item.commentCount > 0;
+  // 우상단의 확정 도장(36px)과 코멘트 수가 이름·주소와 겹치지 않게 비워 둔다
+  const reserve = (confirmed ? 40 : 0) + (commented ? 44 : 0);
   return (
     <button type="button" className="pcard" aria-current={active} onClick={onOpen} aria-label={`${item.name} 자세히 보기`}>
-      {item.stage === "CONFIRMED" && <span className="stamp" aria-hidden="true">확정</span>}
-      <span className="stack" style={{ gap: 2, paddingRight: item.stage === "CONFIRMED" ? 40 : 0 }}>
+      {confirmed && <span className="stamp" aria-hidden="true">확정</span>}
+      {commented && (
+        <span className={confirmed ? "cmt by-stamp" : "cmt"} aria-label={`코멘트 ${item.commentCount}개`}>
+          <CommentIcon />
+          {item.commentCount}
+        </span>
+      )}
+      <span className="stack" style={{ gap: 2, paddingRight: reserve }}>
         <span className="nm">{item.name}</span>
-        <span className="meta">{item.address}</span>
+        <span className="meta" title={item.address}>{shortAddress(item.address)}</span>
       </span>
       {showDeadline && item.stage !== "CONFIRMED" && (item.deadlineProcessedAt || item.votingDeadlineAt) && (
         <span className="row" style={{ gap: 6 }}>
@@ -448,6 +465,14 @@ function PlaceCard({
       </span>
       <span className="small muted">{item.suggestedBy.name}님이 올렸어요</span>
     </button>
+  );
+}
+
+function CommentIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3.5 4.5a1 1 0 0 1 1-1h11a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H9l-3.5 3v-3h-1a1 1 0 0 1-1-1Z" />
+    </svg>
   );
 }
 

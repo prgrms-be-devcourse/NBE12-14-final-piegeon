@@ -264,6 +264,8 @@ export interface PlaceCandidateItem {
   votingDeadlineAt: string | null;
   deadlineProcessedAt: string | null;
   canConfirm: boolean;
+  /** 코멘트 수 */
+  commentCount: number;
 }
 
 export interface PlaceBoardResponse {
