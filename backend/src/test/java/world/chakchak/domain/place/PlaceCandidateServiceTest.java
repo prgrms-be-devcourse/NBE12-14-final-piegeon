@@ -302,7 +302,8 @@ class PlaceCandidateServiceTest {
             }
 
             @Test
-            @DisplayName("일정 조율(PLANNING) 중이 아닌 방이면 INVALID_STATUS로 막고 아무것도 저장하지 않는다")
+            @DisplayName(
+                    "일정 조율(PLANNING) 중이 아닌 방이면 INVALID_STATUS로 막고 Google을 부르지 않으며 아무것도 저장하지 않는다")
             void rejectsRoomNotPlanning() {
                 Room room = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3));
                 RoomMember member = saveMember(room, "민수");
@@ -316,6 +317,7 @@ class PlaceCandidateServiceTest {
                                         assertThat(e.getErrorCode())
                                                 .isEqualTo(CommonErrorCode.INVALID_STATUS));
                 assertThat(placeCandidateRepository.countByRoom(room)).isZero();
+                verify(placeSearchClient, never()).findById(anyString());
             }
 
             @Test

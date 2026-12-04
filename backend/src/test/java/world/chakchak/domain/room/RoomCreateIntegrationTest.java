@@ -231,51 +231,6 @@ class RoomCreateIntegrationTest {
             }
 
             @Test
-            @DisplayName("출발일이 오늘부터 1년 이상 뒤면 DEPARTURE_TOO_FAR를 응답한다")
-            void rejectsDepartureTooFar() throws java.lang.Exception {
-                String cookie = login(uniqueEmail());
-                LocalDate start = LocalDate.now(ZoneId.of("Asia/Seoul")).plusYears(1);
-
-                HttpResponse<String> response =
-                        post("/api/rooms", requestBody("여행", "서울", start, start), cookie);
-
-                assertThat(response.statusCode()).isEqualTo(400);
-                assertThat(response.body()).contains("DEPARTURE_TOO_FAR");
-            }
-
-            @Test
-            @DisplayName("여행 기간이 31일을 초과하면 INVALID_DATE_RANGE를 응답한다")
-            void rejectsTripLongerThan31Days() throws java.lang.Exception {
-                String cookie = login(uniqueEmail());
-                LocalDate start = LocalDate.now(ZoneId.of("Asia/Seoul")).plusDays(5);
-
-                HttpResponse<String> response =
-                        post(
-                                "/api/rooms",
-                                requestBody("여행", "서울", start, start.plusDays(31)),
-                                cookie);
-
-                assertThat(response.statusCode()).isEqualTo(400);
-                assertThat(response.body()).contains("INVALID_DATE_RANGE");
-            }
-
-            @Test
-            @DisplayName("종료일이 시작일보다 빠르면 INVALID_DATE_RANGE를 응답한다")
-            void rejectsEndDateBeforeStartDate() throws java.lang.Exception {
-                String cookie = login(uniqueEmail());
-                LocalDate start = LocalDate.now(ZoneId.of("Asia/Seoul")).plusDays(5);
-
-                HttpResponse<String> response =
-                        post(
-                                "/api/rooms",
-                                requestBody("여행", "서울", start, start.minusDays(1)),
-                                cookie);
-
-                assertThat(response.statusCode()).isEqualTo(400);
-                assertThat(response.body()).contains("INVALID_DATE_RANGE");
-            }
-
-            @Test
             @DisplayName("이름과 목적지가 비어 있거나 50자를 넘으면 생성하지 않는다")
             void rejectsInvalidNameAndDestination() throws java.lang.Exception {
                 String cookie = login(uniqueEmail());

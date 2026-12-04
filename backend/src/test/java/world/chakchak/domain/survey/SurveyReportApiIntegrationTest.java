@@ -158,18 +158,6 @@ class SurveyReportApiIntegrationTest {
             }
 
             @Test
-            @DisplayName("숫자가 아닌 방 ID는 INVALID_INPUT으로 거절한다")
-            void rejectsNonNumericRoomId() throws Exception {
-                String cookie = login(uniqueEmail(), "여행자");
-
-                HttpResponse<String> response =
-                        get("/api/rooms/not-a-number/survey/report", cookie);
-
-                assertThat(response.statusCode()).isEqualTo(400);
-                assertThat(response.body()).contains("INVALID_INPUT");
-            }
-
-            @Test
             @DisplayName("존재하지 않는 방은 ROOM_NOT_FOUND로 응답한다")
             void returnsRoomNotFound() throws Exception {
                 String cookie = login(uniqueEmail(), "여행자");

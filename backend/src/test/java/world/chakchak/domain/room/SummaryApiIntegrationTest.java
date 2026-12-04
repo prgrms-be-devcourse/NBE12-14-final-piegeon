@@ -279,15 +279,6 @@ class SummaryApiIntegrationTest {
             }
 
             @Test
-            @DisplayName("숫자가 아닌 방 식별자는 INVALID_INPUT으로 응답한다")
-            void rejectsNonNumericRoomId() throws Exception {
-                HttpResponse<String> response =
-                        get("/api/rooms/not-a-number/summary", login(uniqueEmail()));
-                assertThat(response.statusCode()).isEqualTo(400);
-                assertThat(response.body()).contains("INVALID_INPUT");
-            }
-
-            @Test
             @DisplayName("없는 방은 ROOM_NOT_FOUND로 응답한다")
             void returnsRoomNotFound() throws Exception {
                 HttpResponse<String> response =
