@@ -432,7 +432,7 @@ function PlaceCard({
   // 우상단의 확정 도장(36px)과 코멘트 수가 이름·주소와 겹치지 않게 비워 둔다
   const reserve = (confirmed ? 40 : 0) + (commented ? 44 : 0);
   return (
-    <button type="button" className="pcard" aria-current={active} onClick={onOpen} aria-label={`${item.name} 자세히 보기`}>
+    <button type="button" className="pcard" data-stage={item.stage} aria-current={active} onClick={onOpen} aria-label={`${item.name} 자세히 보기`}>
       {confirmed && <span className="stamp" aria-hidden="true">확정</span>}
       {commented && (
         <span className={confirmed ? "cmt by-stamp" : "cmt"} aria-label={`코멘트 ${item.commentCount}개`}>
