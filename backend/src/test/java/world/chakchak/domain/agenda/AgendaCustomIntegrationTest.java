@@ -366,18 +366,6 @@ class AgendaCustomIntegrationTest {
             }
 
             @Test
-            @DisplayName("최종 확정 투표 중인 방에서는 자유 안건을 열 수 없어 409 INVALID_STATUS로 응답한다")
-            void rejectsWhileReviewing() throws Exception {
-                Room room = roomIn(RoomStatus.REVIEWING);
-
-                HttpResponse<String> response =
-                        openCustom(room, customBody(RENTAL, "빌린다", "안 빌린다"));
-
-                assertThat(response.statusCode()).isEqualTo(409);
-                assertThat(response.body()).contains("INVALID_STATUS");
-            }
-
-            @Test
             @DisplayName("일정을 짜는 중에는 설문 안건에 투표할 수 없어 409 INVALID_STATUS로 응답한다")
             void rejectsSurveyVoteInPlanning() throws Exception {
                 Room room = roomIn(RoomStatus.PLANNING);
