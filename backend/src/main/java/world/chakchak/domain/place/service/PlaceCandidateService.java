@@ -216,7 +216,8 @@ public class PlaceCandidateService {
                 0,
                 candidate.getVotingDeadlineAt(),
                 candidate.getDeadlineProcessedAt(),
-                candidate.canConfirm(1, 0, activeMemberCount));
+                candidate.canConfirm(1, 0, activeMemberCount),
+                0);
     }
 
     /**
@@ -236,6 +237,7 @@ public class PlaceCandidateService {
         Map<Long, List<MemberRef>> agreedByPlace = membersByPlace(room, PlaceReactionType.WANT);
         Map<Long, List<MemberRef>> nopedByPlace = membersByPlace(room, PlaceReactionType.NOPE);
         Map<Long, Long> abstainCountByPlace = abstainCountsByPlace(room);
+        Map<Long, Long> commentCountByPlace = commentService.countOnPlacesInRoom(roomId);
 
         List<PlaceCandidateItem> candidates =
                 placeCandidateRepository.findAllByRoom(room).stream()
@@ -245,6 +247,7 @@ public class PlaceCandidateService {
                                         agreedByPlace.getOrDefault(candidate.getId(), List.of()),
                                         nopedByPlace.getOrDefault(candidate.getId(), List.of()),
                                         abstainCountByPlace.getOrDefault(candidate.getId(), 0L),
+                                        commentCountByPlace.getOrDefault(candidate.getId(), 0L),
                                         activeMemberCount))
                         .sorted(BOARD_ORDER)
                         .toList();
@@ -638,6 +641,7 @@ public class PlaceCandidateService {
             List<MemberRef> agreedBy,
             List<MemberRef> nopedBy,
             long abstainCount,
+            long commentCount,
             long activeMemberCount) {
         return new PlaceCandidateItem(
                 candidate.getId(),
@@ -657,7 +661,8 @@ public class PlaceCandidateService {
                 abstainCount,
                 candidate.getVotingDeadlineAt(),
                 candidate.getDeadlineProcessedAt(),
-                candidate.canConfirm(agreedBy.size(), nopedBy.size(), activeMemberCount));
+                candidate.canConfirm(agreedBy.size(), nopedBy.size(), activeMemberCount),
+                commentCount);
     }
 
     // user는 지연 로딩이지만 조회 쿼리에서 @EntityGraph로 함께 가져와서 SELECT가 더 나가지 않는다

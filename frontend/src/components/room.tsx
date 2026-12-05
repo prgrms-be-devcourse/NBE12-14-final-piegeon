@@ -91,7 +91,8 @@ export function useRoomEvents(roomId: string, enabled: boolean) {
     source.addEventListener("comment.created", (e) => {
       const data = parse<{ agendaId: number | null; placeId: number | null }>(e);
       if (data?.agendaId != null) requestRefresh([topics.agendaComments(data.agendaId)]);
-      else if (data?.placeId != null) requestRefresh([topics.placeComments(data.placeId)]);
+      // 장소 코멘트 수는 보드 카드에도 보인다
+      else if (data?.placeId != null) requestRefresh([topics.placeComments(data.placeId), topics.places]);
       else refreshAll();
     });
     // 가고 싶어요 수는 장소 보드(화면 공통 데이터)만 바꾸므로 안건 카드는 다시 부르지 않는다

@@ -33,4 +33,6 @@ public record PlaceCandidateItem(
         // 기한 만료 미응답 처리 시각. 처리 전이면 null
         LocalDateTime deadlineProcessedAt,
         // 지금 확정 버튼을 누를 수 있는지 (이미 확정됐으면 false)
-        boolean canConfirm) {}
+        boolean canConfirm,
+        // 코멘트 수
+        long commentCount) {}

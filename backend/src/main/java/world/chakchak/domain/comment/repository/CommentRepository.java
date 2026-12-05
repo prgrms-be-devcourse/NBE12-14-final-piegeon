@@ -25,6 +25,16 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
     /** 장소 후보의 코멘트 수 (P-10 commentCount) */
     long countByPlaceCandidateId(Long placeCandidateId);
 
+    /** 방의 장소 후보별 코멘트 수. 코멘트가 없는 후보는 결과에 없다 (P-03 카드의 commentCount) */
+    @Query(
+            """
+            select comment.placeCandidate.id as placeId, count(comment) as count
+            from Comment comment
+            where comment.placeCandidate.room.id = :roomId
+            group by comment.placeCandidate.id
+            """)
+    List<PlaceCommentCount> countByPlaceInRoom(@Param("roomId") Long roomId);
+
     /**
      * 장소 후보를 지우기 전에 그 코멘트를 먼저 지운다. (P-07)
      *
@@ -34,4 +44,10 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
     @Modifying
     @Query("delete from Comment comment where comment.placeCandidate.id = :placeCandidateId")
     int deleteByPlaceCandidateId(@Param("placeCandidateId") Long placeCandidateId);
+
+    interface PlaceCommentCount {
+        Long getPlaceId();
+
+        long getCount();
+    }
 }

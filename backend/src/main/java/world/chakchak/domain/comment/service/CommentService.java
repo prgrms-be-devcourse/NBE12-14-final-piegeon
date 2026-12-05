@@ -1,6 +1,8 @@
 package world.chakchak.domain.comment.service;
 
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -59,6 +61,15 @@ public class CommentService {
     /** 장소 후보의 코멘트 수. (P-10 commentCount) */
     public long countOnPlace(Long placeCandidateId) {
         return commentRepository.countByPlaceCandidateId(placeCandidateId);
+    }
+
+    /** 방의 장소 후보 id -> 코멘트 수. 코멘트가 없는 후보는 맵에 없다. 집계 SELECT 1번 (P-03 commentCount) */
+    public Map<Long, Long> countOnPlacesInRoom(Long roomId) {
+        return commentRepository.countByPlaceInRoom(roomId).stream()
+                .collect(
+                        Collectors.toMap(
+                                CommentRepository.PlaceCommentCount::getPlaceId,
+                                CommentRepository.PlaceCommentCount::getCount));
     }
 
     /** 장소 후보 코멘트를 남긴다. (P-09) */
