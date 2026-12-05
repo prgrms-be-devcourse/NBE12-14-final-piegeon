@@ -335,9 +335,9 @@ function FreePlaces() {
               <li key={c.placeId} className="card placeitem">
                 <span className="stack" style={{ gap: 2 }}>
                   <b className="nm">{c.name}</b>
-                  <span className="small muted">
+                  <span className="small muted" title={c.address}>
                     {c.category ? `${c.category.label}, ` : ""}
-                    {c.address}
+                    {shortAddress(c.address)}
                   </span>
                 </span>
                 <span className="row small" style={{ justifyContent: "space-between", marginTop: "auto" }}>
