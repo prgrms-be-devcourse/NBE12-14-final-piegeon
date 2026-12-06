@@ -288,7 +288,7 @@ function CoordinatedHome() {
 
 /** 자유 방의 홈. 설문과 안건 대신 메모 보드, 올린 곳, 일정을 한눈에 보여 준다 */
 function FreeHome() {
-  const { roomId, room } = useRoom();
+  const { roomId, room, myMember } = useRoom();
   const base = `/rooms/${roomId}`;
   const memo = useApi(`memo:${roomId}`, () => api.memoBoard(roomId), { live: true, topic: topics.memo });
   const board = useApi(`board:${roomId}`, () => api.placeBoard(roomId), { live: true, topic: topics.places });
@@ -314,6 +314,32 @@ function FreeHome() {
             <CopyButton text={inviteUrl} label="초대 링크 복사" />
           </section>
         )}
+
+        <section aria-labelledby="free-members-h">
+          <div className="sec-h">
+            <h2 id="free-members-h">참여 중인 멤버 ({room.members.length}명)</h2>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 12 }}>
+            {room.members.map((member) => (
+              <div
+                key={member.memberId}
+                className="card"
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  padding: "14px 16px",
+                  gap: 12,
+                  boxShadow: myMember?.memberId === member.memberId ? "inset 0 0 0 1.5px var(--accent)" : undefined,
+                }}
+              >
+                <Avatar name={member.name} size="l" />
+                <span style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {member.name}{member.memberId === room.myMemberId && " (나)"}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
 
         <MemoPreview board={memo.data} base={base} />
 
