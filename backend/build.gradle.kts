@@ -3,6 +3,7 @@ plugins {
     id("org.springframework.boot") version "4.1.2"
     id("io.spring.dependency-management") version "1.1.7"
     id("com.diffplug.spotless") version "8.11.0"
+    jacoco
 }
 
 group = "world.chakchak"
@@ -97,4 +98,23 @@ if (System.getenv("CI") == null) {
 
 tasks.named<Test>("test") {
     useJUnitPlatform()
+    finalizedBy(tasks.jacocoTestReport)
+}
+
+// 테스트 커버리지는 JaCoCo로 잰다. `./gradlew test`가 끝나면 build/reports/jacoco/test/html/index.html에 리포트가 생긴다.
+jacoco {
+    toolVersion = "0.8.14"
+}
+
+tasks.jacocoTestReport {
+    dependsOn(tasks.test)
+    reports {
+        html.required = true
+        xml.required = true
+        csv.required = false
+    }
+    // 실행 진입점은 로직이 없어 측정에서 뺀다
+    classDirectories.setFrom(
+        files(classDirectories.files.map { fileTree(it) { exclude("world/chakchak/ChakchakApplication*") } })
+    )
 }

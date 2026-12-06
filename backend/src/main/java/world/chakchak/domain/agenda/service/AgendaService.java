@@ -171,25 +171,7 @@ public class AgendaService {
         // 잠금을 기다린 뒤의 시각으로 마감을 판단하고 기록한다. 잠금 전에 구하면 기다린 사이에 지난 마감을 놓친다
         LocalDateTime now = LocalDateTime.now(clock);
         RoomMember me = roomMemberService.getActiveMember(roomId, userId);
-        // 명세 2-1: 투표는 설문 안건을 정하는 SURVEYING과 최종 확정 투표 중인 REVIEWING에서 받는다.
-        // 자유 안건은 일정을 짜는 PLANNING에서도 열리므로 그때도 받는다 (V-09)
-        RoomStatus status = room.getStatus();
-        if (status != RoomStatus.SURVEYING
-                && status != RoomStatus.REVIEWING
-                && status != RoomStatus.PLANNING) {
-            throw new BusinessException(CommonErrorCode.INVALID_STATUS);
-        }
-
-        AgendaItem agenda = getAgendaInRoom(roomId, agendaId);
-        if (status == RoomStatus.PLANNING && agenda.getSubject() != AgendaSubject.CUSTOM) {
-            throw new BusinessException(CommonErrorCode.INVALID_STATUS);
-        }
-        if (!agenda.isOpenAt(now)) {
-            throw new BusinessException(AgendaErrorCode.AGENDA_CLOSED);
-        }
-        if (!agenda.isEligible(me)) {
-            throw new BusinessException(AgendaErrorCode.NOT_ELIGIBLE_VOTER);
-        }
+        AgendaItem agenda = getVotableAgenda(room, agendaId, me, now);
         AgendaOption option =
                 agendaOptionRepository
                         .findByIdAndAgendaItemId(request.optionId(), agendaId)
@@ -215,6 +197,54 @@ public class AgendaService {
         AgendaDetailResponse detail = toDetail(agenda, me);
         agendaChangePublisher.voteUpdated(roomId, detail);
         return detail;
+    }
+
+    /**
+     * 진행 중인 안건에 낸 내 표를 취소한다. 낸 표가 없어도 성공한다.
+     *
+     * <p>표가 줄기만 하므로 이 취소로 안건이 결정되지는 않아 7-1 판정은 하지 않는다.
+     */
+    @Transactional
+    public AgendaDetailResponse cancelVote(Long roomId, Long agendaId, Long userId) {
+        Room room = roomService.getForUpdate(roomId);
+        LocalDateTime now = LocalDateTime.now(clock);
+        RoomMember me = roomMemberService.getActiveMember(roomId, userId);
+        AgendaItem agenda = getVotableAgenda(room, agendaId, me, now);
+
+        Optional<Vote> mine = voteRepository.findByAgendaItemIdAndMemberId(agendaId, me.getId());
+        if (mine.isEmpty()) {
+            return toDetail(agenda, me);
+        }
+
+        voteRepository.delete(mine.get());
+        voteRepository.flush();
+        AgendaDetailResponse detail = toDetail(agenda, me);
+        agendaChangePublisher.voteUpdated(roomId, detail);
+        return detail;
+    }
+
+    private AgendaItem getVotableAgenda(
+            Room room, Long agendaId, RoomMember me, LocalDateTime now) {
+        // 명세 2-1: 투표는 설문 안건을 정하는 SURVEYING과 최종 확정 투표 중인 REVIEWING에서 받는다.
+        // 자유 안건은 일정을 짜는 PLANNING에서도 열리므로 그때도 받는다 (V-09)
+        RoomStatus status = room.getStatus();
+        if (status != RoomStatus.SURVEYING
+                && status != RoomStatus.REVIEWING
+                && status != RoomStatus.PLANNING) {
+            throw new BusinessException(CommonErrorCode.INVALID_STATUS);
+        }
+
+        AgendaItem agenda = getAgendaInRoom(room.getId(), agendaId);
+        if (status == RoomStatus.PLANNING && agenda.getSubject() != AgendaSubject.CUSTOM) {
+            throw new BusinessException(CommonErrorCode.INVALID_STATUS);
+        }
+        if (!agenda.isOpenAt(now)) {
+            throw new BusinessException(AgendaErrorCode.AGENDA_CLOSED);
+        }
+        if (!agenda.isEligible(me)) {
+            throw new BusinessException(AgendaErrorCode.NOT_ELIGIBLE_VOTER);
+        }
+        return agenda;
     }
 
     /**

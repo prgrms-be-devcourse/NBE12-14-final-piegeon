@@ -28,7 +28,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -99,7 +98,7 @@ class PlaceCandidateServiceTest {
     private static final long HOLD_MILLIS = 500;
     private static final long WAIT_SECONDS = 10;
 
-    @MockitoBean private PlaceSearchClient placeSearchClient;
+    @Autowired private PlaceSearchClient placeSearchClient;
 
     @BeforeEach
     void stubGoogle() {
@@ -302,7 +301,8 @@ class PlaceCandidateServiceTest {
             }
 
             @Test
-            @DisplayName("일정 조율(PLANNING) 중이 아닌 방이면 INVALID_STATUS로 막고 아무것도 저장하지 않는다")
+            @DisplayName(
+                    "일정 조율(PLANNING) 중이 아닌 방이면 INVALID_STATUS로 막고 Google을 부르지 않으며 아무것도 저장하지 않는다")
             void rejectsRoomNotPlanning() {
                 Room room = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3));
                 RoomMember member = saveMember(room, "민수");
@@ -316,6 +316,7 @@ class PlaceCandidateServiceTest {
                                         assertThat(e.getErrorCode())
                                                 .isEqualTo(CommonErrorCode.INVALID_STATUS));
                 assertThat(placeCandidateRepository.countByRoom(room)).isZero();
+                verify(placeSearchClient, never()).findById(anyString());
             }
 
             @Test
@@ -500,6 +501,27 @@ class PlaceCandidateServiceTest {
 
                 assertThat(cards).extracting(PlaceCandidateItem::placeId).containsExactly(placeId);
                 assertThat(cards.get(0).agreeCount()).isEqualTo(1);
+            }
+
+            @Test
+            @DisplayName("카드마다 그 후보의 코멘트 수가 담기고, 다른 후보나 다른 방의 코멘트는 세지 않는다")
+            void countsCommentsPerCard() {
+                Room room = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3));
+                RoomMember minsu = saveMember(room, "민수");
+                RoomMember jiyoung = saveMember(room, "지영");
+                long talked = register(minsu, "place-1").placeId();
+                long quiet = register(minsu, "place-2").placeId();
+                comment(minsu, talked, "아침에 가요");
+                comment(jiyoung, talked, "좋아요");
+                Room otherRoom = saveRoom(LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 3));
+                RoomMember outsider = saveMember(otherRoom, "철수");
+                comment(outsider, register(outsider, "place-1").placeId(), "다른 방");
+
+                List<PlaceCandidateItem> cards = getBoard(minsu).candidates();
+
+                assertThat(cards)
+                        .extracting(PlaceCandidateItem::placeId, PlaceCandidateItem::commentCount)
+                        .containsExactlyInAnyOrder(tuple(talked, 2L), tuple(quiet, 0L));
             }
 
             @Test

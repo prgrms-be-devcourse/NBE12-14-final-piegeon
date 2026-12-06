@@ -82,7 +82,8 @@ export function useRoomEvents(roomId: string, enabled: boolean) {
     });
     // 나간 멤버의 표가 모든 안건에서 빠지므로 전부 다시 부른다
     source.addEventListener("member.left", refreshAll);
-    // 표 수, 코멘트, 가고 싶어요 수, 방 만료는 기록이 없는 일시 이벤트라 activity로 오지 않는다
+    // 표 수, 코멘트, 설문 제출 현황, 가고 싶어요 수, 방 만료는 기록이 없는 일시 이벤트라 activity로 오지 않는다
+    source.addEventListener("survey.submitted", () => requestRefresh([topics.room]));
     source.addEventListener("vote.updated", (e) => {
       const data = parse<{ agendaId: number }>(e);
       // 표 수는 안건 목록(투표한 인원)과 그 안건 카드에만 보인다
@@ -91,7 +92,8 @@ export function useRoomEvents(roomId: string, enabled: boolean) {
     source.addEventListener("comment.created", (e) => {
       const data = parse<{ agendaId: number | null; placeId: number | null }>(e);
       if (data?.agendaId != null) requestRefresh([topics.agendaComments(data.agendaId)]);
-      else if (data?.placeId != null) requestRefresh([topics.placeComments(data.placeId)]);
+      // 장소 코멘트 수는 보드 카드에도 보인다
+      else if (data?.placeId != null) requestRefresh([topics.placeComments(data.placeId), topics.places]);
       else refreshAll();
     });
     // 가고 싶어요 수는 장소 보드(화면 공통 데이터)만 바꾸므로 안건 카드는 다시 부르지 않는다

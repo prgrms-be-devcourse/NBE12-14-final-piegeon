@@ -4,9 +4,11 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import world.chakchak.domain.agenda.service.AgendaService;
+import world.chakchak.domain.changelog.event.RoomEvent;
 import world.chakchak.domain.room.entity.Room;
 import world.chakchak.domain.room.entity.RoomMember;
 import world.chakchak.domain.room.entity.RoomStatus;
@@ -16,6 +18,7 @@ import world.chakchak.domain.room.service.RoomService;
 import world.chakchak.domain.survey.dto.SubmitSurveyRequest;
 import world.chakchak.domain.survey.dto.SubmitSurveyResponse;
 import world.chakchak.domain.survey.errorcode.SurveySubmitErrorCode;
+import world.chakchak.domain.survey.event.SurveySubmittedEvent;
 import world.chakchak.global.error.BusinessException;
 import world.chakchak.global.error.CommonErrorCode;
 
@@ -23,10 +26,13 @@ import world.chakchak.global.error.CommonErrorCode;
 @RequiredArgsConstructor
 public class SurveySubmitService {
 
+    static final String SURVEY_SUBMITTED = "survey.submitted";
+
     private final RoomService roomService;
     private final RoomMemberService roomMemberService;
     private final SurveyResponseService surveyResponseService;
     private final AgendaService agendaService;
+    private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
     @Transactional(noRollbackFor = BusinessException.class)
@@ -90,6 +96,10 @@ public class SurveySubmitService {
                 agendaService.openSurveyAgendas(room, closeAt);
             }
         }
+        // 설문이 아직 마감되지 않았을 때도 다른 멤버 화면의 제출 현황(1명 완료 등)이 바로 갱신되도록 일시 이벤트를 보낸다
+        eventPublisher.publishEvent(
+                new RoomEvent(
+                        roomId, null, SURVEY_SUBMITTED, new SurveySubmittedEvent(member.getId())));
         return new SubmitSurveyResponse(saved.surveyId(), saved.submittedAt(), closed);
     }
 

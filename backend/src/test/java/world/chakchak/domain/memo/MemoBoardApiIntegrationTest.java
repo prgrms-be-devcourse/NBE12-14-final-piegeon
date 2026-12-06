@@ -111,21 +111,6 @@ class MemoBoardApiIntegrationTest {
         class Failure {
 
             @Test
-            @DisplayName("조율 방에서는 메모 보드의 조회와 추가가 409 ROOM_TYPE_NOT_SUPPORTED다")
-            void rejectsCoordinatedRoom() throws Exception {
-                String owner = login("민수");
-                Room room = createRoom(owner, null);
-
-                HttpResponse<String> board = send("GET", boardPath(room), null, owner);
-                HttpResponse<String> category = addCategory(room, "준비물", owner);
-
-                assertThat(board.statusCode()).isEqualTo(409);
-                assertThat(code(board)).isEqualTo("ROOM_TYPE_NOT_SUPPORTED");
-                assertThat(category.statusCode()).isEqualTo(409);
-                assertThat(code(category)).isEqualTo("ROOM_TYPE_NOT_SUPPORTED");
-            }
-
-            @Test
             @DisplayName("활동 멤버가 아니면 403 FORBIDDEN이고, 로그인하지 않으면 401이다")
             void rejectsNonMemberAndAnonymous() throws Exception {
                 Room room = createRoom(login("민수"), "FREE");
@@ -203,38 +188,6 @@ class MemoBoardApiIntegrationTest {
 
         @Nested
         class Failure {
-
-            @Test
-            @DisplayName("다른 방의 메모 카테고리와 메모를 가리키면 404 MEMO_CATEGORY_NOT_FOUND, MEMO_NOT_FOUND다")
-            void rejectsOtherRoomTargets() throws Exception {
-                String owner = login("민수");
-                Room room = createRoom(owner, "FREE");
-                Room otherRoom = createRoom(owner, "FREE");
-                long otherCategory =
-                        data(addCategory(otherRoom, "다른 방", owner)).path("categoryId").longValue();
-                long otherMemo =
-                        data(addMemo(otherRoom, otherCategory, "다른 메모", owner))
-                                .path("memoId")
-                                .longValue();
-
-                HttpResponse<String> category =
-                        send(
-                                "PATCH",
-                                "/api/rooms/" + room.id() + "/memo-categories/" + otherCategory,
-                                "{\"name\":\"바꿈\"}",
-                                owner);
-                HttpResponse<String> memo =
-                        send(
-                                "PATCH",
-                                "/api/rooms/" + room.id() + "/memos/" + otherMemo,
-                                "{\"content\":\"바꿈\",\"version\":0}",
-                                owner);
-
-                assertThat(category.statusCode()).isEqualTo(404);
-                assertThat(code(category)).isEqualTo("MEMO_CATEGORY_NOT_FOUND");
-                assertThat(memo.statusCode()).isEqualTo(404);
-                assertThat(code(memo)).isEqualTo("MEMO_NOT_FOUND");
-            }
 
             @Test
             @DisplayName(

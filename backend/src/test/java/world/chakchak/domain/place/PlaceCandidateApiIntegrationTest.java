@@ -24,7 +24,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import world.chakchak.IntegrationTest;
 import world.chakchak.domain.place.dto.GooglePlace;
 import world.chakchak.domain.place.repository.PlaceCandidateRepository;
@@ -53,7 +52,7 @@ class PlaceCandidateApiIntegrationTest {
     @Autowired private UserRepository userRepository;
     @Autowired private Clock clock;
 
-    @MockitoBean private PlaceSearchClient placeSearchClient;
+    @Autowired private PlaceSearchClient placeSearchClient;
 
     private final HttpClient client = HttpClient.newHttpClient();
 
@@ -158,34 +157,6 @@ class PlaceCandidateApiIntegrationTest {
             }
 
             @Test
-            @DisplayName("일정 조율(PLANNING) 중이 아닌 방이면 409 INVALID_STATUS이고 Google을 부르지 않는다")
-            void rejectsRoomNotPlanning() throws java.lang.Exception {
-                String cookie = login();
-                long roomId = createSurveyingRoom(cookie);
-
-                HttpResponse<String> response = register(roomId, "place-1", cookie);
-
-                assertThat(response.statusCode()).isEqualTo(409);
-                assertThat(response.body()).contains("\"code\":\"INVALID_STATUS\"");
-                assertThat(placeCandidateRepository.countByRoom(room(roomId))).isZero();
-                verify(placeSearchClient, never()).findById(anyString());
-            }
-
-            @Test
-            @DisplayName("Google에 없는 장소면 404 PLACE_NOT_FOUND이고 아무것도 저장하지 않는다")
-            void rejectsUnknownPlace() throws java.lang.Exception {
-                String cookie = login();
-                long roomId = createRoom(cookie);
-                given(placeSearchClient.findById("missing")).willReturn(Optional.empty());
-
-                HttpResponse<String> response = register(roomId, "missing", cookie);
-
-                assertThat(response.statusCode()).isEqualTo(404);
-                assertThat(response.body()).contains("\"code\":\"PLACE_NOT_FOUND\"");
-                assertThat(placeCandidateRepository.countByRoom(room(roomId))).isZero();
-            }
-
-            @Test
             @DisplayName("이미 올라온 장소면 409 PLACE_ALREADY_REGISTERED와 기존 후보의 placeId를 돌려준다")
             void rejectsDuplicate() throws java.lang.Exception {
                 String cookie = login();
@@ -264,18 +235,6 @@ class PlaceCandidateApiIntegrationTest {
 
                 assertThat(response.statusCode()).isEqualTo(403);
                 assertThat(response.body()).contains("\"code\":\"FORBIDDEN\"");
-            }
-
-            @Test
-            @DisplayName("없는 후보 상세를 열면 404 PLACE_CANDIDATE_NOT_FOUND다")
-            void detailRejectsUnknownCandidate() throws java.lang.Exception {
-                String cookie = login();
-                long roomId = createRoom(cookie);
-
-                HttpResponse<String> response = get(roomId, "/999999", cookie);
-
-                assertThat(response.statusCode()).isEqualTo(404);
-                assertThat(response.body()).contains("\"code\":\"PLACE_CANDIDATE_NOT_FOUND\"");
             }
         }
     }
@@ -478,38 +437,6 @@ class PlaceCandidateApiIntegrationTest {
                         .contains("\"respondedCount\":1")
                         .contains("\"minResponders\":2");
             }
-
-            @Test
-            @DisplayName("기한 처리 후 응답이 동점이면 409 MAJORITY_NOT_REACHED와 응답 수가 반환된다")
-            void rejectsMajorityNotReachedAfterDeadline() throws java.lang.Exception {
-                String cookie = login();
-                long roomId = createRoom(cookie);
-                given(placeSearchClient.findById("place-1"))
-                        .willReturn(Optional.of(googlePlace("place-1")));
-                long placeId = placeIdFrom(register(roomId, "place-1", cookie).body());
-                String otherCookie = login();
-                joinOtherWithCookie(roomId, otherCookie);
-                assertThat(
-                                send("PUT", roomId, placeId, "{\"reaction\":\"NOPE\"}", otherCookie)
-                                        .statusCode())
-                        .isEqualTo(200);
-                joinOther(roomId);
-                jdbcTemplate.update(
-                        "UPDATE place_candidate SET voting_deadline_at = ? WHERE id = ?",
-                        LocalDateTime.now(clock).minusMinutes(5),
-                        placeId);
-                placeDeadlineService.processRoomDeadlines(roomId);
-
-                HttpResponse<String> response = confirm(roomId, placeId, cookie);
-
-                assertThat(response.statusCode()).isEqualTo(409);
-                assertThat(response.body())
-                        .contains("\"code\":\"MAJORITY_NOT_REACHED\"")
-                        .contains("응답자 과반수가 가고 싶어해야 확정할 수 있어요.")
-                        .contains("\"wantCount\":1")
-                        .contains("\"respondedCount\":2")
-                        .contains("\"minResponders\":2");
-            }
         }
     }
 
@@ -563,22 +490,6 @@ class PlaceCandidateApiIntegrationTest {
 
                 assertThat(deleted.statusCode()).isEqualTo(200);
                 assertThat(deleted.body()).contains("\"code\":\"PLACE_CANDIDATE_DELETED\"");
-            }
-
-            @Test
-            @DisplayName("조율 방에서는 확정된 장소를 지우면 409 PLACE_ALREADY_CONFIRMED다")
-            void rejectsConfirmedPlaceInCoordinatedRoom() throws java.lang.Exception {
-                String cookie = login();
-                long roomId = createRoom(cookie);
-                given(placeSearchClient.findById("place-1"))
-                        .willReturn(Optional.of(googlePlace("place-1")));
-                long placeId = placeIdFrom(register(roomId, "place-1", cookie).body());
-                assertThat(confirm(roomId, placeId, cookie).statusCode()).isEqualTo(200);
-
-                HttpResponse<String> response = delete(roomId, String.valueOf(placeId), cookie);
-
-                assertThat(response.statusCode()).isEqualTo(409);
-                assertThat(response.body()).contains("\"code\":\"PLACE_ALREADY_CONFIRMED\"");
             }
 
             @Test

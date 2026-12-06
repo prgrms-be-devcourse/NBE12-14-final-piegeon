@@ -143,6 +143,22 @@ class AgendaVoteIntegrationTest {
         return client.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
+    private HttpResponse<String> cancelVote(Room room, AgendaItem agenda, String cookie)
+            throws java.lang.Exception {
+        HttpRequest request =
+                HttpRequest.newBuilder(
+                                uri(
+                                        "/api/rooms/"
+                                                + room.getId()
+                                                + "/agendas/"
+                                                + agenda.getId()
+                                                + "/vote"))
+                        .header("Cookie", cookie)
+                        .DELETE()
+                        .build();
+        return client.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
     private static String voteBody(AgendaOption option, String comment) {
         String commentJson = comment == null ? "null" : "\"" + comment + "\"";
         return "{\"optionId\":" + option.getId() + ",\"comment\":" + commentJson + "}";
@@ -207,6 +223,39 @@ class AgendaVoteIntegrationTest {
                         .extracting(Comment::getBody)
                         .isEqualTo("일정이 너무 빡빡해요");
             }
+
+            @Test
+            @DisplayName("진행 중인 안건에서 내 표를 취소하면 VOTE_DELETED로 응답하고 표 수와 내 선택이 비워진다")
+            void cancelsMyVote() throws java.lang.Exception {
+                Room room = roomWithMembers(RoomStatus.SURVEYING);
+                AgendaItem budget = openAgenda(room, AgendaSubject.BUDGET);
+                AgendaOption low =
+                        agendaOptionRepository.save(AgendaOption.budget(budget, 600_000L, 0, null));
+                AgendaOption high =
+                        agendaOptionRepository.save(
+                                AgendaOption.budget(budget, 1_000_000L, 1, null));
+
+                assertThat(vote(room, budget, voteBody(low, null), minsuCookie).statusCode())
+                        .isEqualTo(200);
+                assertThat(vote(room, budget, voteBody(high, null), jieunCookie).statusCode())
+                        .isEqualTo(200);
+
+                HttpResponse<String> cancelled = cancelVote(room, budget, minsuCookie);
+
+                assertThat(cancelled.statusCode()).isEqualTo(200);
+                assertThat(cancelled.body())
+                        .contains("\"code\":\"VOTE_DELETED\"")
+                        .contains("\"votedCount\":1")
+                        .contains("\"myOptionId\":null");
+
+                // 낸 표가 없어도 멱등하게 성공한다
+                HttpResponse<String> again = cancelVote(room, budget, minsuCookie);
+                assertThat(again.statusCode()).isEqualTo(200);
+                assertThat(again.body())
+                        .contains("\"code\":\"VOTE_DELETED\"")
+                        .contains("\"votedCount\":1")
+                        .contains("\"myOptionId\":null");
+            }
         }
 
         @Nested
@@ -247,6 +296,25 @@ class AgendaVoteIntegrationTest {
                         .isEqualTo(AgendaStatus.VOTING);
                 assertThat(roomRepository.findById(room.getId()).orElseThrow().getStatus())
                         .isEqualTo(RoomStatus.REVIEWING);
+            }
+
+            @Test
+            @DisplayName("이미 결정된 안건의 표를 취소하려 하면 409 AGENDA_CLOSED로 응답한다")
+            void rejectsCancelOnResolvedAgenda() throws java.lang.Exception {
+                Room room = roomWithMembers(RoomStatus.SURVEYING);
+                AgendaItem budget = openAgenda(room, AgendaSubject.BUDGET);
+                AgendaOption low =
+                        agendaOptionRepository.save(AgendaOption.budget(budget, 600_000L, 0, null));
+
+                assertThat(vote(room, budget, voteBody(low, null), minsuCookie).statusCode())
+                        .isEqualTo(200);
+                assertThat(vote(room, budget, voteBody(low, null), jieunCookie).statusCode())
+                        .isEqualTo(200);
+
+                HttpResponse<String> response = cancelVote(room, budget, minsuCookie);
+
+                assertThat(response.statusCode()).isEqualTo(409);
+                assertThat(response.body()).contains("\"code\":\"AGENDA_CLOSED\"");
             }
         }
     }

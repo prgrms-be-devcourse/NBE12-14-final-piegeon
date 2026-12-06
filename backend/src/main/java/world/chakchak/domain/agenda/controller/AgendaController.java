@@ -90,6 +90,18 @@ public class AgendaController {
         return ResponseEntity.ok(ApiResponse.success("VOTE_SAVED", "투표했습니다.", response));
     }
 
+    /** V-03 내 표 취소 */
+    @Operation(summary = "안건 투표 취소", description = "진행 중인 안건에 낸 내 표를 취소한다. 낸 표가 없어도 성공한다.")
+    @DeleteMapping("/{agendaId}/vote")
+    public ResponseEntity<ApiResponse<AgendaDetailResponse>> cancelVote(
+            @PathVariable Long roomId,
+            @PathVariable Long agendaId,
+            @AuthenticationPrincipal LoginUser loginUser) {
+        AgendaDetailResponse response =
+                agendaService.cancelVote(roomId, agendaId, loginUser.userId());
+        return ResponseEntity.ok(ApiResponse.success("VOTE_DELETED", "투표를 취소했습니다.", response));
+    }
+
     /** V-05 안건 코멘트 목록 */
     @Operation(summary = "안건 코멘트 목록 조회", description = "해당 안건에 작성된 코멘트 목록을 조회한다.")
     @GetMapping("/{agendaId}/comments")

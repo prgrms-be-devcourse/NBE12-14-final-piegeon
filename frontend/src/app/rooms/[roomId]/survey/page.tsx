@@ -6,7 +6,7 @@ import { useRoom } from "@/components/room";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { Avatar, CheckIcon, CopyButton, Loading, Notice } from "@/components/ui";
 import { ApiError, api, errorMessage } from "@/lib/api";
-import { dateTimeLabel, won } from "@/lib/format";
+import { budgetHint, dateTimeLabel, formatDigits, parseDigits, won } from "@/lib/format";
 import { requestRefresh, topics, useApi } from "@/lib/hooks";
 import type { ActivityCode, AgendaSubject, Pace, StayType, SurveyOptionsResponse } from "@/lib/types";
 
@@ -300,9 +300,11 @@ function SurveyForm({ options, onDone }: { options: SurveyOptionsResponse; onDon
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const budgetWon = budget ? Math.round(Number(budget) * 10_000) : null;
+    const budgetWon = budget ? Number(budget) : null;
     if (full) {
-      if (!budgetWon || budgetWon < limits.budgetMin || budgetWon > limits.budgetMax) return setError("1인 예산을 만원 단위로 넣어 주세요.");
+      if (!budgetWon || budgetWon < limits.budgetMin || budgetWon > limits.budgetMax) {
+        return setError(`1인 예산은 ${won(limits.budgetMin)}부터 ${won(limits.budgetMax)}까지 넣을 수 있어요.`);
+      }
       if (!stayType) return setError("숙소 종류를 골라 주세요.");
       if (!pace) return setError("하루 속도를 골라 주세요.");
     }
@@ -368,11 +370,19 @@ function SurveyForm({ options, onDone }: { options: SurveyOptionsResponse; onDon
             </legend>
             <div className="row" style={{ flexWrap: "nowrap", maxWidth: 260 }}>
               <label htmlFor="budget" className="sr-only">
-                1인 예산 (만원)
+                1인 예산 (원)
               </label>
-              <input id="budget" className="in" inputMode="numeric" placeholder="예: 140" value={budget} onChange={(e) => setBudget(e.target.value.replace(/[^0-9]/g, ""))} />
-              <span>만원</span>
+              <input
+                id="budget"
+                className="in"
+                inputMode="numeric"
+                placeholder="예: 1,400,000"
+                value={formatDigits(budget)}
+                onChange={(e) => setBudget(parseDigits(e.target.value).slice(0, 12))}
+              />
+              <span>원</span>
             </div>
+            <span className="small muted">{budgetHint(budget, limits.budgetMax, "survey")}</span>
           </fieldset>
           <fieldset style={{ border: 0, margin: 0, padding: 0 }}>
             <legend style={{ marginBottom: 12 }}>

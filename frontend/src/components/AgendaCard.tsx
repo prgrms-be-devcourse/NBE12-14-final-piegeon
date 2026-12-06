@@ -5,7 +5,7 @@ import { useConfirm } from "@/components/ConfirmDialog";
 import { useRoom } from "@/components/room";
 import { Avatar, Faces, Notice } from "@/components/ui";
 import { ApiError, api, errorMessage } from "@/lib/api";
-import { addDays, dateTimeLabel, feedTime, nowKst, remaining, withObject } from "@/lib/format";
+import { addDays, budgetHint, dateTimeLabel, feedTime, formatDigits, nowKst, parseDigits, remaining, withObject, won } from "@/lib/format";
 import { requestRefresh, roomTopics, topics, useApi } from "@/lib/hooks";
 import type { AgendaDetailResponse, AgendaListItem, CommentResponse } from "@/lib/types";
 
@@ -83,13 +83,19 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
   }
 
   async function vote(optionId: number, value: string) {
+    // 이미 고른 선지를 다시 누르면 표를 취소한다
+    if (a && a.myOptionId === optionId) {
+      void run(() => api.cancelVote(roomId, item.agendaId));
+      return;
+    }
     if (isFinal && value === "REJECT") {
       setRejectOpen(true);
       return;
     }
     // 내 표로 모두 같은 걸 고르게 되면 그 자리에서 정해져 되돌릴 수 없어 먼저 묻는다
     const option = a?.options.find((o) => o.optionId === optionId);
-    if (option && a && a.myOptionId !== optionId && option.voteCount === a.totalVoter - 1) {
+    if (option && a && option.voteCount === a.totalVoter - 1) {
+      const changing = a.myOptionId !== null;
       const ok = await confirm(
         isFinal
           ? {
@@ -98,12 +104,19 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
               notes: ["확정된 뒤에는 장소와 일정을 고칠 수 없어요"],
               confirmLabel: "동의하고 확정하기",
             }
-          : {
-              title: "마지막 표예요",
-              body: `${option.label}에 투표하면 모두 같은 걸 골라서 바로 정해져요`,
-              notes: ["정해진 뒤에는 표를 바꿀 수 없어요"],
-              confirmLabel: "고르고 정하기",
-            },
+          : changing
+            ? {
+                title: "표를 바꾸면 바로 정해져요",
+                body: `${option.label}에 투표하면 모두 같은 걸 골라서 바로 정해져요`,
+                notes: ["정해진 뒤에는 표를 바꿀 수 없어요"],
+                confirmLabel: "바꾸고 정하기",
+              }
+            : {
+                title: "마지막 표예요",
+                body: `${option.label}에 투표하면 모두 같은 걸 골라서 바로 정해져요`,
+                notes: ["정해진 뒤에는 표를 바꿀 수 없어요"],
+                confirmLabel: "고르고 정하기",
+              },
       );
       if (!ok) return;
     }
@@ -257,7 +270,9 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
                   </span>
                   <span className="k">
                     {mine
-                      ? "내 표"
+                      ? canVote
+                        ? "내 표 · 다시 누르면 취소"
+                        : "내 표"
                       : o.voters.length > 0
                         ? o.voters.map((v) => v.name).join(", ")
                         : a.status === "VOTING"
@@ -333,37 +348,41 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
       {/* 늦게 들어와 투표 자격이 없는 사람은 선지도 추가할 수 없다(서버가 막는다) */}
       {a && item.subject === "BUDGET" && a.status === "VOTING" && a.eligible && room.status === "SURVEYING" && (
         <form
-          className="row"
+          className="stack"
+          style={{ gap: 6 }}
           onSubmit={(e) => {
             e.preventDefault();
-            const won = Math.round(Number(amount) * 10_000);
-            if (!Number.isFinite(won) || won < 1 || won > BUDGET_MAX) {
-              setError("예산은 1만원부터 9,999만원까지 넣을 수 있어요.");
+            const amountWon = Number(amount);
+            if (!Number.isFinite(amountWon) || amountWon < 1 || amountWon > BUDGET_MAX) {
+              setError(`예산은 ${won(1)}부터 ${won(BUDGET_MAX)}까지 넣을 수 있어요.`);
               return;
             }
             void run(async () => {
-              const res = await api.addBudgetOption(roomId, item.agendaId, won);
+              const res = await api.addBudgetOption(roomId, item.agendaId, amountWon);
               setAmount("");
               return res;
             });
           }}
         >
-          <label htmlFor={`amount-${item.agendaId}`} className="sr-only">
-            새 예산 선지 (만원)
-          </label>
-          <input
-            id={`amount-${item.agendaId}`}
-            className="in grow"
-            style={{ maxWidth: 200 }}
-            inputMode="numeric"
-            placeholder="예: 150"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value.replace(/[^0-9]/g, ""))}
-          />
-          <span className="muted">만원</span>
-          <button type="submit" className="btn btn-line btn-sm" disabled={busy || !amount}>
-            선지 추가
-          </button>
+          <div className="row">
+            <label htmlFor={`amount-${item.agendaId}`} className="sr-only">
+              새 예산 선지 (원)
+            </label>
+            <input
+              id={`amount-${item.agendaId}`}
+              className="in grow"
+              style={{ maxWidth: 200 }}
+              inputMode="numeric"
+              placeholder="예: 1,500,000"
+              value={formatDigits(amount)}
+              onChange={(e) => setAmount(parseDigits(e.target.value).slice(0, 12))}
+            />
+            <span className="muted">원</span>
+            <button type="submit" className="btn btn-line btn-sm" disabled={busy || !amount}>
+              선지 추가
+            </button>
+          </div>
+          <span className="small muted">{budgetHint(amount, BUDGET_MAX, "option")}</span>
         </form>
       )}
 
