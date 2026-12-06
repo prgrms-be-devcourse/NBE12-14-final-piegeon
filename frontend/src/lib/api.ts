@@ -132,6 +132,8 @@ export const api = {
       optionId,
       comment: comment || null,
     }),
+  cancelVote: (roomId: number | string, agendaId: number) =>
+    del<AgendaDetailResponse>(`${room(roomId)}/agendas/${agendaId}/vote`),
   agendaComments: (roomId: number | string, agendaId: number) =>
     get<CommentListResponse>(`${room(roomId)}/agendas/${agendaId}/comments`),
   addAgendaComment: (roomId: number | string, agendaId: number, body: string) =>

@@ -27,7 +27,7 @@
 | 종류 | 이벤트 이름 | DB 기록 | SSE `id` | 재연결 때 다시 받음 |
 | --- | --- | --- | --- | --- |
 | 영속 이벤트 | `activity` | 남긴다 | 기록 id | 받는다 |
-| 일시 이벤트 | `vote.updated`, `place.agreement_changed`, `comment.created`, `room.status_changed`, `member.left` | 남기지 않는다 | 없음 | 받지 않는다 |
+| 일시 이벤트 | `survey.submitted`, `vote.updated`, `place.agreement_changed`, `comment.created`, `room.status_changed`, `member.left` | 남기지 않는다 | 없음 | 받지 않는다 |
 
 멤버 합류·퇴장, 설문 마감, 조율 완료, 안건 열림·결정·미결, 장소 등록·칸 변경·확정·삭제, 일정 변경, 계획 확정은 `activity`다. 퇴장은 `activity`로 기록하면서 `member.left`도 함께 보낸다. 표 수나 반응 수처럼 금방 다시 바뀌는 숫자는 일시 이벤트로 보낸다. 일시 이벤트를 놓쳤으면 프론트가 해당 화면을 다시 조회하면 된다. `RoomEvent`는 이름이 `activity`가 아니면 id를 강제로 비운다. 재연결 커서로 쓰는 id는 기록 id뿐이기 때문이다.
 
