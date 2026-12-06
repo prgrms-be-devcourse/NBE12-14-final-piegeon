@@ -80,7 +80,23 @@ function RoomCard({ room, past }: { room: RoomSummaryResponse; past: boolean }) 
     >
       <span className="ticket-stub">
         <span className="tk-top">
-          <span className="dd">{dDay(room.startDate, room.endDate)}</span>
+          <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span className="dd">{dDay(room.startDate, room.endDate)}</span>
+            <span
+              style={{
+                padding: "2px 8px",
+                borderRadius: 999,
+                background: coordinated ? "var(--accent-soft)" : "var(--line)",
+                color: coordinated ? "var(--accent-strong)" : "var(--ink-2)",
+                fontSize: 11,
+                fontWeight: 600,
+                lineHeight: 1.5,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {coordinated ? "조율방" : "자유방"}
+            </span>
+          </span>
           <PlaneIcon size={28} />
         </span>
         <span className="dest">{room.destination}</span>
