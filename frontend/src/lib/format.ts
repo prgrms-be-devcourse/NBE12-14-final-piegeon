@@ -184,7 +184,7 @@ export function roundBudgetToMan(amount: number, maxBudget = 99_999_999): number
 export function budgetHint(digits: string, maxBudget: number, kind: "survey" | "option"): string {
   const baseRule =
     kind === "survey"
-      ? `최대 ${won(maxBudget)}까지 입력할 수 있어요. 투표 선지는 만원 단위로 반올림해 저장돼요`
+      ? `최대 ${won(maxBudget)}까지 입력할 수 있어요. 투표 선지는 만원 단위로 반올림해 만들어져요`
       : `최대 ${won(maxBudget)}까지 입력할 수 있어요. 만원 단위로 반올림해 선지로 추가돼요`;
   if (!digits) return baseRule;
   const amount = Number(digits);
@@ -197,11 +197,11 @@ export function budgetHint(digits: string, maxBudget: number, kind: "survey" | "
   const roundedLabel = koreanWon(rounded);
   if (rounded === amount) {
     return kind === "survey"
-      ? `${preview} · 투표 선지는 만원 단위로 반올림해 저장돼요`
-      : `${preview} · ${roundedLabel} 선지로 추가돼요`;
+      ? `${preview} · 투표 선지는 만원 단위로 반올림해 만들어져요`
+      : `${roundedLabel} 선지로 추가돼요`;
   }
   return kind === "survey"
-    ? `${preview} · 투표 선지는 ${roundedLabel}으로 반올림해 저장돼요`
+    ? `${preview} · 투표 선지는 ${roundedLabel}으로 만들어져요`
     : `${preview} · ${roundedLabel} 선지로 반올림해 추가돼요`;
 }
 
