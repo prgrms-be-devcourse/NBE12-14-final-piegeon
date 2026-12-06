@@ -156,6 +156,55 @@ export function formatDigits(digits: string): string {
   return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
+/** 숫자를 읽기 쉬운 한국어 금액 단위로 바꾼다 (1_400_000 → "140만원", 1_234_567 → "123만 4,567원", 120_000_000 → "1억 2,000만원") */
+export function koreanWon(amount: number): string {
+  if (!Number.isFinite(amount) || amount <= 0) return "0원";
+  const eok = Math.floor(amount / 100_000_000);
+  const man = Math.floor((amount % 100_000_000) / 10_000);
+  const rem = amount % 10_000;
+  const parts: string[] = [];
+  if (eok > 0) parts.push(`${eok.toLocaleString("ko-KR")}억`);
+  if (man > 0) parts.push(`${man.toLocaleString("ko-KR")}만`);
+  if (rem > 0) parts.push(rem.toLocaleString("ko-KR"));
+  return `${parts.join(" ")}원`;
+}
+
+/** 백엔드 AgendaOption.roundBudget과 같은 규칙으로 만원 단위 반올림 (1만원 ~ 9,999만원) */
+export function roundBudgetToMan(amount: number, maxBudget = 99_999_999): number {
+  const min = 10_000;
+  const max = Math.floor(maxBudget / 10_000) * 10_000;
+  const rounded = Math.floor((amount + 5_000) / 10_000) * 10_000;
+  return Math.min(max, Math.max(min, rounded));
+}
+
+/**
+ * 예산 입력창 아래에 보여 줄 단위 미리보기와 만원 반올림 안내 문구.
+ * 서버(AgendaOption.roundBudget)가 만원 단위로 반올림해 선지를 만들므로, 입력 단계에서 미리 알려 준다.
+ */
+export function budgetHint(digits: string, maxBudget: number, kind: "survey" | "option"): string {
+  const baseRule =
+    kind === "survey"
+      ? `최대 ${won(maxBudget)}까지 입력할 수 있어요. 투표 선지는 만원 단위로 반올림해 저장돼요`
+      : `최대 ${won(maxBudget)}까지 입력할 수 있어요. 만원 단위로 반올림해 선지로 추가돼요`;
+  if (!digits) return baseRule;
+  const amount = Number(digits);
+  if (!Number.isFinite(amount) || amount <= 0) return baseRule;
+  const preview = koreanWon(amount);
+  if (amount > maxBudget) {
+    return `${preview} · 최대 ${won(maxBudget)}까지 입력할 수 있어요`;
+  }
+  const rounded = roundBudgetToMan(amount, maxBudget);
+  const roundedLabel = koreanWon(rounded);
+  if (rounded === amount) {
+    return kind === "survey"
+      ? `${preview} · 투표 선지는 만원 단위로 반올림해 저장돼요`
+      : `${preview} · ${roundedLabel} 선지로 추가돼요`;
+  }
+  return kind === "survey"
+    ? `${preview} · 투표 선지는 ${roundedLabel}으로 반올림해 저장돼요`
+    : `${preview} · ${roundedLabel} 선지로 반올림해 추가돼요`;
+}
+
 /** 이름의 첫 글자 (아바타) */
 export function initial(name: string): string {
   return Array.from(name.trim())[0] ?? "?";

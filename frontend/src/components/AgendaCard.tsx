@@ -5,7 +5,7 @@ import { useConfirm } from "@/components/ConfirmDialog";
 import { useRoom } from "@/components/room";
 import { Avatar, Faces, Notice } from "@/components/ui";
 import { ApiError, api, errorMessage } from "@/lib/api";
-import { addDays, dateTimeLabel, feedTime, formatDigits, nowKst, parseDigits, remaining, withObject, won } from "@/lib/format";
+import { addDays, budgetHint, dateTimeLabel, feedTime, formatDigits, nowKst, parseDigits, remaining, withObject, won } from "@/lib/format";
 import { requestRefresh, roomTopics, topics, useApi } from "@/lib/hooks";
 import type { AgendaDetailResponse, AgendaListItem, CommentResponse } from "@/lib/types";
 
@@ -348,7 +348,8 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
       {/* 늦게 들어와 투표 자격이 없는 사람은 선지도 추가할 수 없다(서버가 막는다) */}
       {a && item.subject === "BUDGET" && a.status === "VOTING" && a.eligible && room.status === "SURVEYING" && (
         <form
-          className="row"
+          className="stack"
+          style={{ gap: 6 }}
           onSubmit={(e) => {
             e.preventDefault();
             const amountWon = Number(amount);
@@ -363,22 +364,25 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
             });
           }}
         >
-          <label htmlFor={`amount-${item.agendaId}`} className="sr-only">
-            새 예산 선지 (원)
-          </label>
-          <input
-            id={`amount-${item.agendaId}`}
-            className="in grow"
-            style={{ maxWidth: 200 }}
-            inputMode="numeric"
-            placeholder="예: 1,500,000"
-            value={formatDigits(amount)}
-            onChange={(e) => setAmount(parseDigits(e.target.value).slice(0, 12))}
-          />
-          <span className="muted">원</span>
-          <button type="submit" className="btn btn-line btn-sm" disabled={busy || !amount}>
-            선지 추가
-          </button>
+          <div className="row">
+            <label htmlFor={`amount-${item.agendaId}`} className="sr-only">
+              새 예산 선지 (원)
+            </label>
+            <input
+              id={`amount-${item.agendaId}`}
+              className="in grow"
+              style={{ maxWidth: 200 }}
+              inputMode="numeric"
+              placeholder="예: 1,500,000"
+              value={formatDigits(amount)}
+              onChange={(e) => setAmount(parseDigits(e.target.value).slice(0, 12))}
+            />
+            <span className="muted">원</span>
+            <button type="submit" className="btn btn-line btn-sm" disabled={busy || !amount}>
+              선지 추가
+            </button>
+          </div>
+          <span className="small muted">{budgetHint(amount, BUDGET_MAX, "option")}</span>
         </form>
       )}
 

@@ -6,7 +6,7 @@ import { useRoom } from "@/components/room";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { Avatar, CheckIcon, CopyButton, Loading, Notice } from "@/components/ui";
 import { ApiError, api, errorMessage } from "@/lib/api";
-import { dateTimeLabel, formatDigits, parseDigits, won } from "@/lib/format";
+import { budgetHint, dateTimeLabel, formatDigits, parseDigits, won } from "@/lib/format";
 import { requestRefresh, topics, useApi } from "@/lib/hooks";
 import type { ActivityCode, AgendaSubject, Pace, StayType, SurveyOptionsResponse } from "@/lib/types";
 
@@ -382,7 +382,7 @@ function SurveyForm({ options, onDone }: { options: SurveyOptionsResponse; onDon
               />
               <span>원</span>
             </div>
-            <span className="small muted">최대 {won(limits.budgetMax)}까지 입력할 수 있어요</span>
+            <span className="small muted">{budgetHint(budget, limits.budgetMax, "survey")}</span>
           </fieldset>
           <fieldset style={{ border: 0, margin: 0, padding: 0 }}>
             <legend style={{ marginBottom: 12 }}>
