@@ -174,6 +174,32 @@ class RoomRepositoryTest {
                         .contains(surveying.getId(), reviewing.getId(), planning.getId())
                         .doesNotContain(finalized.getId(), notYet.getId(), free.getId());
             }
+
+            @Test
+            @DisplayName("방 종류와 상태별 개수를 한 번에 집계한다")
+            void countsRoomsByTypeAndStatus() {
+                LocalDate start = LocalDate.now(clock).plusDays(30);
+                long beforeCoordinatedSurveying =
+                        countOf(RoomType.COORDINATED, RoomStatus.SURVEYING);
+                long beforeFreePlanning = countOf(RoomType.FREE, RoomStatus.PLANNING);
+
+                saveRoom(start, RoomStatus.SURVEYING);
+                saveRoom(start, RoomStatus.SURVEYING);
+                saveRoom(start, RoomType.FREE);
+
+                assertThat(countOf(RoomType.COORDINATED, RoomStatus.SURVEYING))
+                        .isEqualTo(beforeCoordinatedSurveying + 2);
+                assertThat(countOf(RoomType.FREE, RoomStatus.PLANNING))
+                        .isEqualTo(beforeFreePlanning + 1);
+            }
+
+            private long countOf(RoomType type, RoomStatus status) {
+                return roomRepository.countByRoomTypeAndStatus().stream()
+                        .filter(r -> r.getRoomType() == type && r.getStatus() == status)
+                        .mapToLong(RoomRepository.RoomTypeStatusCountProjection::getCount)
+                        .findFirst()
+                        .orElse(0L);
+            }
         }
     }
 }

@@ -142,10 +142,28 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
     Optional<RoomMemberAccessProjection> findRoomAndMemberForAccess(
             @Param("roomId") Long roomId, @Param("userId") Long userId);
 
+    /** 방 종류·상태별 개수를 한 번에 집계한다 (Prometheus 모니터링 지표용). */
+    @Query(
+            """
+            select room.roomType as roomType, room.status as status, count(room.id) as count
+            from Room room
+            group by room.roomType, room.status
+            """)
+    List<RoomTypeStatusCountProjection> countByRoomTypeAndStatus();
+
     interface RoomMemberAccessProjection {
 
         Room getRoom();
 
         RoomMember getActiveMember();
+    }
+
+    interface RoomTypeStatusCountProjection {
+
+        RoomType getRoomType();
+
+        RoomStatus getStatus();
+
+        long getCount();
     }
 }

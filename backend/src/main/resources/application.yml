@@ -48,3 +48,4 @@ app:
     agenda-deadline-cron: "0 * * * * *"
     place-deadline-cron: "0 * * * * *"
     room-cleanup-cron: "0 0 3 * * *"
+    room-metrics-cron: "0 * * * * *"
