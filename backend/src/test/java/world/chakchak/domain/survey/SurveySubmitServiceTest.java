@@ -25,6 +25,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 import world.chakchak.domain.agenda.service.AgendaService;
 import world.chakchak.domain.room.entity.Room;
@@ -63,6 +64,7 @@ class SurveySubmitServiceTest {
     @Mock private RoomMemberService roomMemberService;
     @Mock private SurveyResponseService surveyResponseService;
     @Mock private AgendaService agendaService;
+    @Mock private ApplicationEventPublisher eventPublisher;
 
     private Room room;
     private RoomMember member;
@@ -92,7 +94,12 @@ class SurveySubmitServiceTest {
 
     private SurveySubmitService serviceAt(LocalDateTime now) {
         return new SurveySubmitService(
-                roomService, roomMemberService, surveyResponseService, agendaService, clockAt(now));
+                roomService,
+                roomMemberService,
+                surveyResponseService,
+                agendaService,
+                eventPublisher,
+                clockAt(now));
     }
 
     private void givenRoom(Room target) {

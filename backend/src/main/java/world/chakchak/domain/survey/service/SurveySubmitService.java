@@ -86,14 +86,12 @@ public class SurveySubmitService {
         }
 
         SubmitSurveyResponse saved = surveyResponseService.save(member, request, surveying);
-        long activeMembers = roomMemberService.countActiveMembers(roomId);
-        long activeResponses = surveyResponseService.countActiveResponses(roomId);
         if (surveying && !afterDeadline && room.getSurveyClosedAt() == null) {
             LocalDateTime closeAt = LocalDateTime.now(clock);
             if (closeAt.isBefore(saved.submittedAt())) {
                 closeAt = saved.submittedAt();
             }
-            closed = room.closeSurveyIfReady(activeMembers, activeResponses, closeAt);
+            closed = closeSurveyIfReady(room, roomId, closeAt);
             if (closed) {
                 agendaService.openSurveyAgendas(room, closeAt);
             }
@@ -101,10 +99,7 @@ public class SurveySubmitService {
         // 설문이 아직 마감되지 않았을 때도 다른 멤버 화면의 제출 현황(1명 완료 등)이 바로 갱신되도록 일시 이벤트를 보낸다
         eventPublisher.publishEvent(
                 new RoomEvent(
-                        roomId,
-                        null,
-                        SURVEY_SUBMITTED,
-                        new SurveySubmittedEvent(member.getId(), activeResponses, activeMembers)));
+                        roomId, null, SURVEY_SUBMITTED, new SurveySubmittedEvent(member.getId())));
         return new SubmitSurveyResponse(saved.surveyId(), saved.submittedAt(), closed);
     }
 
