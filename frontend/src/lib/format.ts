@@ -140,10 +140,20 @@ export function remaining(deadline: string): string {
   return `${Math.max(1, Math.floor(ms / 60_000))}분 남음`;
 }
 
-/** 원 → "140만원". 만원 아래가 있으면 "1,234,500원" */
+/** 원 → "1,400,000원" */
 export function won(amount: number): string {
-  if (amount % 10_000 === 0) return `${(amount / 10_000).toLocaleString("ko-KR")}만원`;
   return `${amount.toLocaleString("ko-KR")}원`;
+}
+
+/** 입력 문자열에서 숫자만 뽑고 불필요한 앞자리 0을 제거한다 */
+export function parseDigits(raw: string): string {
+  return raw.replace(/[^0-9]/g, "").replace(/^0+(?=\d)/, "");
+}
+
+/** 숫자 문자열에 천 단위 쉼표를 넣는다 ("1400000" → "1,400,000") */
+export function formatDigits(digits: string): string {
+  if (!digits) return "";
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
 /** 이름의 첫 글자 (아바타) */

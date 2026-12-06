@@ -101,6 +101,10 @@ class AgendaSseIntegrationTest {
                     "delete from agenda_option where agenda_id in (" + agendasOfRoom + ")", roomId);
             jdbcTemplate.update("delete from agenda_item where plan_room_id = ?", roomId);
             jdbcTemplate.update("delete from change_log where plan_room_id = ?", roomId);
+            jdbcTemplate.update(
+                    "delete from survey_response where plan_room_member_id in"
+                            + " (select id from plan_room_member where plan_room_id = ?)",
+                    roomId);
             jdbcTemplate.update("delete from plan_room_member where plan_room_id = ?", roomId);
             jdbcTemplate.update("delete from plan_room where id = ?", roomId);
         }
@@ -250,6 +254,64 @@ class AgendaSseIntegrationTest {
                                         room.getId()))
                         .isZero();
             }
+
+            @Test
+            @DisplayName("투표를 취소하면 같은 방 멤버에게 id 없는 vote.updated가 가고 표 수가 줄어든다")
+            void streamsVoteUpdatedWhenVoteCancelled() throws Exception {
+                Room room = saveRoom();
+                join(room, minsu);
+                join(room, jieun);
+                AgendaItem budget = openBudget(room);
+                AgendaOption low =
+                        agendaOptionRepository.save(AgendaOption.budget(budget, 600_000L, 0, null));
+                agendaOptionRepository.save(AgendaOption.budget(budget, 1_000_000L, 1, null));
+
+                try (SseReader reader = new SseReader(openStream(room, jieunCookie).body())) {
+                    assertThat(reader.readEvent()).contains("event:connected");
+
+                    assertThat(vote(room, budget, low, minsuCookie).statusCode()).isEqualTo(200);
+                    assertThat(reader.readEvent())
+                            .contains("event:vote.updated")
+                            .contains("\"votedCount\":1");
+
+                    assertThat(cancelVote(room, budget, minsuCookie).statusCode()).isEqualTo(200);
+                    String cancelled = reader.readEvent();
+                    assertThat(cancelled)
+                            .contains("event:vote.updated")
+                            .contains("\"agendaId\":" + budget.getId())
+                            .contains("\"votedCount\":0")
+                            .contains("{\"optionId\":" + low.getId() + ",\"voteCount\":0}");
+                    assertThat(hasSseId(cancelled)).isFalse();
+                }
+            }
+
+            @Test
+            @DisplayName("2인 방에서 1명만 설문을 제출해도 같은 방 멤버에게 id 없는 survey.submitted가 즉시 간다")
+            void streamsSurveySubmittedBeforeSurveyCloses() throws Exception {
+                Room room = saveRoom();
+                RoomMember minsuMember = join(room, minsu);
+                join(room, jieun);
+
+                try (SseReader reader = new SseReader(openStream(room, jieunCookie).body())) {
+                    assertThat(reader.readEvent()).contains("event:connected");
+
+                    HttpResponse<String> response =
+                            post(
+                                    "/api/rooms/" + room.getId() + "/survey",
+                                    "{\"budget\":1400000,\"stayType\":\"HOTEL\",\"pace\":\"NORMAL\","
+                                            + "\"actPrefs\":[\"FOOD\"],\"avoidNote\":\"없어요\"}",
+                                    minsuCookie);
+
+                    assertThat(response.statusCode()).isEqualTo(201);
+                    String event = reader.readEvent();
+                    assertThat(event)
+                            .contains("event:survey.submitted")
+                            .contains("\"memberId\":" + minsuMember.getId())
+                            .contains("\"submittedCount\":1")
+                            .contains("\"totalMemberCount\":2");
+                    assertThat(hasSseId(event)).isFalse();
+                }
+            }
         }
     }
 
@@ -297,6 +359,64 @@ class AgendaSseIntegrationTest {
                                         room.getId()))
                         .isZero();
             }
+
+            @Test
+            @DisplayName("투표를 취소하면 같은 방 멤버에게 id 없는 vote.updated가 가고 표 수가 줄어든다")
+            void streamsVoteUpdatedWhenVoteCancelled() throws Exception {
+                Room room = saveRoom();
+                join(room, minsu);
+                join(room, jieun);
+                AgendaItem budget = openBudget(room);
+                AgendaOption low =
+                        agendaOptionRepository.save(AgendaOption.budget(budget, 600_000L, 0, null));
+                agendaOptionRepository.save(AgendaOption.budget(budget, 1_000_000L, 1, null));
+
+                try (SseReader reader = new SseReader(openStream(room, jieunCookie).body())) {
+                    assertThat(reader.readEvent()).contains("event:connected");
+
+                    assertThat(vote(room, budget, low, minsuCookie).statusCode()).isEqualTo(200);
+                    assertThat(reader.readEvent())
+                            .contains("event:vote.updated")
+                            .contains("\"votedCount\":1");
+
+                    assertThat(cancelVote(room, budget, minsuCookie).statusCode()).isEqualTo(200);
+                    String cancelled = reader.readEvent();
+                    assertThat(cancelled)
+                            .contains("event:vote.updated")
+                            .contains("\"agendaId\":" + budget.getId())
+                            .contains("\"votedCount\":0")
+                            .contains("{\"optionId\":" + low.getId() + ",\"voteCount\":0}");
+                    assertThat(hasSseId(cancelled)).isFalse();
+                }
+            }
+
+            @Test
+            @DisplayName("2인 방에서 1명만 설문을 제출해도 같은 방 멤버에게 id 없는 survey.submitted가 즉시 간다")
+            void streamsSurveySubmittedBeforeSurveyCloses() throws Exception {
+                Room room = saveRoom();
+                RoomMember minsuMember = join(room, minsu);
+                join(room, jieun);
+
+                try (SseReader reader = new SseReader(openStream(room, jieunCookie).body())) {
+                    assertThat(reader.readEvent()).contains("event:connected");
+
+                    HttpResponse<String> response =
+                            post(
+                                    "/api/rooms/" + room.getId() + "/survey",
+                                    "{\"budget\":1400000,\"stayType\":\"HOTEL\",\"pace\":\"NORMAL\","
+                                            + "\"actPrefs\":[\"FOOD\"],\"avoidNote\":\"없어요\"}",
+                                    minsuCookie);
+
+                    assertThat(response.statusCode()).isEqualTo(201);
+                    String event = reader.readEvent();
+                    assertThat(event)
+                            .contains("event:survey.submitted")
+                            .contains("\"memberId\":" + minsuMember.getId())
+                            .contains("\"submittedCount\":1")
+                            .contains("\"totalMemberCount\":2");
+                    assertThat(hasSseId(event)).isFalse();
+                }
+            }
         }
     }
 
@@ -325,6 +445,22 @@ class AgendaSseIntegrationTest {
                         .PUT(
                                 HttpRequest.BodyPublishers.ofString(
                                         "{\"optionId\":" + option.getId() + ",\"comment\":null}"))
+                        .build();
+        return client.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> cancelVote(Room room, AgendaItem agenda, String cookie)
+            throws Exception {
+        HttpRequest request =
+                HttpRequest.newBuilder(
+                                uri(
+                                        "/api/rooms/"
+                                                + room.getId()
+                                                + "/agendas/"
+                                                + agenda.getId()
+                                                + "/vote"))
+                        .header("Cookie", cookie)
+                        .DELETE()
                         .build();
         return client.send(request, HttpResponse.BodyHandlers.ofString());
     }
