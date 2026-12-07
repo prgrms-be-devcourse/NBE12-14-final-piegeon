@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { requestRefresh, roomTopics, topics, useApi } from "@/lib/hooks";
 import type { ChangeLogItemResponse, RoomDetailResponse, RoomMemberItem, RoomType, UserResponse } from "@/lib/types";
@@ -66,38 +66,78 @@ function writeNewsSeen(roomId: string, logId: number) {
   }
 }
 
+/** 실시간 소식(SSE) 중 화면 데이터 말고 따로 받을 것. useRoomEvents에 넘긴다 */
+export interface RoomEventHandlers {
+  /** 변경 기록이 남는 소식(activity). 연결이 다시 붙으면 놓친 기록이 다시 와서 같은 기록이 두 번 올 수 있다 */
+  onActivity?: (item: ChangeLogItemResponse) => void;
+  /** 놓친 소식을 다 돌려줄 수 없어 처음부터 다시 불러야 할 때(resync.required) */
+  onResync?: () => void;
+}
+
+// 다른 멤버나 시스템이 남긴 기록인지. 내가 한 일은 배지에 세지 않는다
+function byOthers(item: ChangeLogItemResponse, myMemberId: number | null): boolean {
+  return item.actor === null || item.actor.memberId !== myMemberId;
+}
+
 /**
  * 새 소식 메뉴에 붙일 안 읽은 변경 기록 수. 새 소식 화면에서 마지막으로 본 기록 id를 이 브라우저에 저장해 두고, 그보다 새 기록 중
  * 다른 사람이나 시스템이 남긴 것만 센다. 내가 한 일은 세지 않는다.
+ * 방에 들어올 때 최근 NEWS_PAGE_SIZE개를 한 번 부르고, 그 뒤로는 실시간 소식(activity)에 실려 온 기록으로 센다.
+ * 소식마다 목록을 다시 부르면 방의 모든 화면에서 멤버 수만큼 요청이 늘어서다. 돌려준 handlers를 useRoomEvents에 넘긴다.
  * 처음 들어온 방은 지금까지의 기록을 이미 본 것으로 쳐서, 첫 방문에 배지가 가득 차지 않게 한다.
- * 최근 NEWS_PAGE_SIZE개만 보므로 그 이상 쌓이면 capped가 true다
+ * 처음 부른 기록이 모두 안 본 것이고 더 오래된 기록이 남아 있으면 세지 못한 기록이 더 있을 수 있어 capped가 true다
  */
 export function useUnreadNews(roomId: string, myMemberId: number | null, onNewsPage: boolean) {
-  const logs = useApi(`logs:${roomId}`, () => api.changeLogs(roomId, null, NEWS_PAGE_SIZE), { live: true, topic: topics.logs });
+  // 새 소식 화면과 같은 key라 그 화면을 처음 열 때는 요청 하나를 나눠 쓴다. 실시간으로 다시 부르지 않는다
+  const first = useApi(`logs:${roomId}`, () => api.changeLogs(roomId, null, NEWS_PAGE_SIZE));
   // undefined: 아직 저장소를 읽지 않음. null: 이 방의 새 소식을 본 적 없음
   const [seenId, setSeenId] = useState<number | null | undefined>(undefined);
+  // 들어온 뒤 실시간 소식으로 받은 기록. logId → 다른 사람이나 시스템이 남긴 기록인지
+  const [arrived, setArrived] = useState<Map<number, boolean>>(() => new Map());
+  const myMemberIdRef = useRef(myMemberId);
+  myMemberIdRef.current = myMemberId;
+  const reloadFirst = first.reload;
 
   useEffect(() => {
     setSeenId(readNewsSeen(roomId));
+    setArrived(new Map());
   }, [roomId]);
 
-  const items = logs.data?.items;
-  const latestId = items?.[0]?.logId ?? 0;
+  const handlers = useMemo<RoomEventHandlers>(
+    () => ({
+      onActivity: (item) =>
+        setArrived((prev) => {
+          if (prev.has(item.logId)) return prev;
+          const next = new Map(prev);
+          next.set(item.logId, byOthers(item, myMemberIdRef.current));
+          return next;
+        }),
+      onResync: () => void reloadFirst(),
+    }),
+    [reloadFirst],
+  );
 
-  // 새 소식 화면을 보고 있거나 처음 온 방이면, 받아 온 가장 최근 기록까지 본 것으로 둔다
+  const items = first.data?.items;
+  const latestId = Math.max(items?.[0]?.logId ?? 0, ...arrived.keys());
+
+  // 새 소식 화면을 보고 있으면 받은 가장 최근 기록까지 본 것으로 둔다. 처음 온 방은 처음 부른 목록이 온 뒤에 정한다
   useEffect(() => {
-    if (items === undefined || seenId === undefined) return;
+    if (seenId === undefined) return;
+    if (seenId === null && items === undefined) return;
     if ((onNewsPage || seenId === null) && latestId > (seenId ?? -1)) {
       writeNewsSeen(roomId, latestId);
       setSeenId(latestId);
     }
   }, [items, seenId, onNewsPage, latestId, roomId]);
 
-  if (items === undefined || seenId == null || onNewsPage) return { count: 0, capped: false };
-  const unread = items.filter((it) => it.logId > seenId && (it.actor === null || it.actor.memberId !== myMemberId));
-  // 받아 온 기록이 모두 본 뒤의 것이고 더 오래된 기록이 남아 있으면, 세지 못한 새 기록이 더 있을 수 있다
-  const capped = unread.length > 0 && items.every((it) => it.logId > seenId) && logs.data?.nextCursor != null;
-  return { count: unread.length, capped };
+  if (items === undefined || seenId == null || onNewsPage) return { count: 0, capped: false, handlers };
+  const inFirst = new Set(items.map((it) => it.logId));
+  let count = items.filter((it) => it.logId > seenId && byOthers(it, myMemberId)).length;
+  for (const [logId, others] of arrived) {
+    if (others && logId > seenId && !inFirst.has(logId)) count++;
+  }
+  const capped = count > 0 && items.every((it) => it.logId > seenId) && first.data?.nextCursor != null;
+  return { count, capped, handlers };
 }
 
 function parse<T>(e: Event): T | null {
@@ -113,7 +153,10 @@ function parse<T>(e: Event): T | null {
  * 안건 하나에 대한 소식은 목록 같은 화면 공통 데이터와 그 안건의 카드만 다시 부르게 해, 카드 수만큼 요청이 늘지 않게 한다.
  * 연결이 끊기면 브라우저가 Last-Event-ID를 붙여 다시 연결한다.
  */
-export function useRoomEvents(roomId: string, enabled: boolean) {
+export function useRoomEvents(roomId: string, enabled: boolean, handlers?: RoomEventHandlers) {
+  // 처리기가 바뀌어도 연결을 다시 맺지 않도록 ref로 읽는다
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
   useEffect(() => {
     if (!enabled || typeof EventSource === "undefined") return;
     const source = new EventSource(`/api/rooms/${roomId}/events`);
@@ -127,6 +170,7 @@ export function useRoomEvents(roomId: string, enabled: boolean) {
     // 데이터 갱신 이벤트
     source.addEventListener("activity", (e) => {
       const item = parse<ChangeLogItemResponse>(e);
+      if (item) handlersRef.current?.onActivity?.(item);
       // 멤버 퇴장은 재연결 때 member.left 없이 이 기록으로만 오므로, 나간 멤버의 표가 빠진 모든 안건을 다시 부른다
       if (!item || item.entityType === "MEMBER") return refreshAll();
       // 자주 오는 소식은 바뀐 데이터만 다시 부른다. 일정 편집 하나에 방 정보·안건·장소까지 부르면 방 인원만큼 요청이 불어난다
@@ -157,7 +201,10 @@ export function useRoomEvents(roomId: string, enabled: boolean) {
     // 가고 싶어요 수는 장소 보드(화면 공통 데이터)만 바꾸므로 안건 카드는 다시 부르지 않는다
     source.addEventListener("place.agreement_changed", () => requestRefresh([topics.places]));
     source.addEventListener("room.status_changed", refreshAll);
-    source.addEventListener("resync.required", refreshAll);
+    source.addEventListener("resync.required", () => {
+      handlersRef.current?.onResync?.();
+      refreshAll();
+    });
     return () => source.close();
   }, [roomId, enabled]);
 }

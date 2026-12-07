@@ -23,8 +23,8 @@ export default function RoomLayout({ children }: { children: React.ReactNode }) 
   const [leaveError, setLeaveError] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
   const { confirm, dialog } = useConfirm();
-  useRoomEvents(roomId, Boolean(room.data));
   const unreadNews = useUnreadNews(roomId, room.data?.myMemberId ?? null, pathname === `/rooms/${roomId}/news`);
+  useRoomEvents(roomId, Boolean(room.data), unreadNews.handlers);
 
   const value = useMemo(() => {
     if (!room.data || !me.data) return null;
