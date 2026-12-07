@@ -904,8 +904,17 @@ function FinalReview({
   }
   return (
     <section className="card finalbar">
+      {/* 일정 짜기의 마지막 단계라 달력에 체크를 얹은 그림으로 눈에 띄게 한다 */}
+      <span className="fb-icon" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3" y="4.5" width="18" height="16.5" rx="3" />
+          <path d="M3 9.5h18" />
+          <path d="M8 2.5v4M16 2.5v4" />
+          <path d="m8.5 15 2.5 2.5 4.5-4.5" />
+        </svg>
+      </span>
       <div className="stack" style={{ gap: 2 }}>
-        <b>일정을 다 짰나요?</b>
+        <b className="fb-title">일정을 다 짰나요?</b>
         <span className="small muted">
           {solo
             ? "지금 방에 나 혼자라서 최종 확정을 누르면 바로 일정이 확정돼요. 확정하면 되돌릴 수 없어요"
@@ -914,7 +923,7 @@ function FinalReview({
       </div>
       <button
         type="button"
-        className="btn btn-line"
+        className="btn btn-accent"
         disabled={busy}
         onClick={async () => {
           // 투표를 연 사람은 서버가 동의로 넣는다. 그래서 혼자인 방은 열자마자 확정된다
