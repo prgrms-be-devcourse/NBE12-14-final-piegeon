@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { CategoryIcon } from "@/components/CategoryIcon";
-import { isCoordinated, useRoom } from "@/components/room";
+import { NEWS_PAGE_SIZE, isCoordinated, useRoom } from "@/components/room";
 import { Avatar, Faces, Loading, Notice } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 import { addDays, clockLabel, dateLabel, nowKst, remaining, todayKst } from "@/lib/format";
@@ -389,7 +389,7 @@ function VoteTodo({ item, href }: { item: AgendaListItem; href: string }) {
 export default function NewsPage() {
   const { roomId, room, myMember } = useRoom();
   const base = `/rooms/${roomId}`;
-  const first = useApi(`logs:${roomId}`, () => api.changeLogs(roomId, null, 30), { live: true, topic: topics.logs });
+  const first = useApi(`logs:${roomId}`, () => api.changeLogs(roomId, null, NEWS_PAGE_SIZE), { live: true, topic: topics.logs });
   // 자유 방에는 같이 정하기가 없어서 서버가 안건 조회를 막는다. 조율 방에서만 부른다
   const agendas = useApi(isCoordinated(room) ? `agendas:${roomId}` : null, () => api.agendas(roomId), { live: true, topic: topics.agendas });
   const board = useApi(`board:${roomId}`, () => api.placeBoard(roomId), { live: true, topic: topics.places });
@@ -602,7 +602,7 @@ export default function NewsPage() {
                 onClick={async () => {
                   setBusy(true);
                   try {
-                    const page = await api.changeLogs(roomId, cursor, 30);
+                    const page = await api.changeLogs(roomId, cursor, NEWS_PAGE_SIZE);
                     setOlder((prev) => [...prev, ...page.items]);
                     setCursor(page.nextCursor);
                   } catch (e) {

@@ -635,6 +635,20 @@ textarea.memo-input { min-height: 4.5em; max-height: 16em; }
 .dl-more summary::before { content: "▸ "; color: var(--accent); }
 .dl-more[open] summary::before { content: "▾ "; }
 .dl-more summary:hover { color: var(--ink); }
+
+/* 안 본 사이 바뀐 것 (여행 홈) */
+.away { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.away-todo { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 14px; background: var(--accent-soft); }
+.away-row { display: flex; justify-content: space-between; gap: 12px; color: var(--ink); text-decoration: none; }
+.away-row:hover span:first-child { text-decoration: underline; }
+.away-groups { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.away-groups > li + li { border-top: 1px solid var(--line); }
+.away-groups details { padding: 10px 0; }
+.away-groups summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; list-style: none; font-weight: 600; }
+.away-groups summary::-webkit-details-marker { display: none; }
+.away-groups summary span:first-child::before { content: "▸ "; color: var(--accent); }
+.away-groups details[open] summary span:first-child::before { content: "▾ "; }
+.away-lines { margin: 8px 0 6px; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; color: var(--ink-2); }
 .dl-link { align-self: flex-start; text-decoration: none; }
 
 /* 옆 패널 */

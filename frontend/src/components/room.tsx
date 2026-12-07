@@ -1,7 +1,8 @@
 "use client";
 
-import { createContext, useContext, useEffect } from "react";
-import { requestRefresh, roomTopics, topics } from "@/lib/hooks";
+import { createContext, useContext, useEffect, useState } from "react";
+import { api } from "@/lib/api";
+import { requestRefresh, roomTopics, topics, useApi } from "@/lib/hooks";
 import type { ChangeLogItemResponse, RoomDetailResponse, RoomMemberItem, RoomType, UserResponse } from "@/lib/types";
 
 export interface RoomContextValue {
@@ -40,6 +41,63 @@ export function isCoordinated(room: { type?: RoomType }): boolean {
 // 이름으로 찾으면 같은 이름의 멤버가 둘일 때 못 찾아서, 반응·설문·선지 지우기가 모두 막혔다
 export function findMyMember(room: RoomDetailResponse): RoomMemberItem | null {
   return room.members.find((m) => m.memberId === room.myMemberId) ?? null;
+}
+
+/** 새 소식 화면이 한 번에 부르는 변경 기록 수. 메뉴 배지도 같은 요청을 나눠 써서 요청이 늘지 않는다 */
+export const NEWS_PAGE_SIZE = 30;
+
+const newsSeenKey = (roomId: string) => `chakchak:news-seen:${roomId}`;
+
+function readNewsSeen(roomId: string): number | null {
+  try {
+    const raw = window.localStorage.getItem(newsSeenKey(roomId));
+    const value = raw === null ? NaN : Number(raw);
+    return Number.isFinite(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeNewsSeen(roomId: string, logId: number) {
+  try {
+    window.localStorage.setItem(newsSeenKey(roomId), String(logId));
+  } catch {
+    // 저장소를 못 쓰는 브라우저에서는 이번 화면에서만 기억한다
+  }
+}
+
+/**
+ * 새 소식 메뉴에 붙일 안 읽은 변경 기록 수. 새 소식 화면에서 마지막으로 본 기록 id를 이 브라우저에 저장해 두고, 그보다 새 기록 중
+ * 다른 사람이나 시스템이 남긴 것만 센다. 내가 한 일은 세지 않는다.
+ * 처음 들어온 방은 지금까지의 기록을 이미 본 것으로 쳐서, 첫 방문에 배지가 가득 차지 않게 한다.
+ * 최근 NEWS_PAGE_SIZE개만 보므로 그 이상 쌓이면 capped가 true다
+ */
+export function useUnreadNews(roomId: string, myMemberId: number | null, onNewsPage: boolean) {
+  const logs = useApi(`logs:${roomId}`, () => api.changeLogs(roomId, null, NEWS_PAGE_SIZE), { live: true, topic: topics.logs });
+  // undefined: 아직 저장소를 읽지 않음. null: 이 방의 새 소식을 본 적 없음
+  const [seenId, setSeenId] = useState<number | null | undefined>(undefined);
+
+  useEffect(() => {
+    setSeenId(readNewsSeen(roomId));
+  }, [roomId]);
+
+  const items = logs.data?.items;
+  const latestId = items?.[0]?.logId ?? 0;
+
+  // 새 소식 화면을 보고 있거나 처음 온 방이면, 받아 온 가장 최근 기록까지 본 것으로 둔다
+  useEffect(() => {
+    if (items === undefined || seenId === undefined) return;
+    if ((onNewsPage || seenId === null) && latestId > (seenId ?? -1)) {
+      writeNewsSeen(roomId, latestId);
+      setSeenId(latestId);
+    }
+  }, [items, seenId, onNewsPage, latestId, roomId]);
+
+  if (items === undefined || seenId == null || onNewsPage) return { count: 0, capped: false };
+  const unread = items.filter((it) => it.logId > seenId && (it.actor === null || it.actor.memberId !== myMemberId));
+  // 받아 온 기록이 모두 본 뒤의 것이고 더 오래된 기록이 남아 있으면, 세지 못한 새 기록이 더 있을 수 있다
+  const capped = unread.length > 0 && items.every((it) => it.logId > seenId) && logs.data?.nextCursor != null;
+  return { count: unread.length, capped };
 }
 
 function parse<T>(e: Event): T | null {
