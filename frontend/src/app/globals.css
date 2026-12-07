@@ -309,6 +309,28 @@ textarea.in { height: auto; padding: 12px 16px; resize: vertical; line-height: 1
 .opt .k { font-size: 12px; color: var(--ink-2); }
 .opt .cnt { margin-left: auto; font-size: 26px; line-height: 1; }
 .opt .who { display: flex; gap: 4px; align-items: center; min-height: 28px; }
+/* 최종 확정 투표. 방의 마지막 결정이라 분홍 테두리와 옅은 분홍 바탕으로 다른 안건보다 앞에 보이게 한다 */
+.card.final-vote {
+  box-shadow: inset 0 0 0 2px var(--accent);
+  background: linear-gradient(180deg, var(--accent-soft), var(--surface) 160px);
+  padding: 24px 26px; gap: 16px;
+}
+.fv-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.fv-kick {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px;
+  background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 700; letter-spacing: 0.02em;
+}
+.fv-meter { display: flex; align-items: center; gap: 10px; flex: 1 1 200px; justify-content: flex-end; }
+.fv-meter .bar { flex: 0 1 160px; height: 8px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 16%, var(--surface)); overflow: hidden; }
+.fv-meter .bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.3s ease; }
+.fv-meter b { color: var(--accent); font-size: 16px; }
+.final-vote .opts { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.final-vote .opt { padding: 20px; background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--line); }
+.final-vote .opt .nm { font-size: 22px; }
+.final-vote .opt.fv-agree:not(:disabled) { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 55%, var(--surface)); }
+.final-vote .opt.fv-agree:hover:not(:disabled) { box-shadow: inset 0 0 0 2px var(--accent); }
+.final-vote .opt[aria-pressed="true"] { box-shadow: inset 0 0 0 2.5px var(--accent); background: var(--accent-soft); }
+
 .say { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; }
 .say small { color: var(--ink-2); font-size: 12px; margin-left: 6px; }
 
@@ -697,13 +719,20 @@ textarea.memo-input { min-height: 4.5em; max-height: 16em; }
 }
 
 /* 일정. 색·모서리·글꼴은 디자인 v4의 토큰을 쓰고, 하루 카드는 왼쪽 날짜 패널 대신 세로 시간 흐름으로 그린다 */
-/* 맨 위 최종 확정 카드. 일정 블록이 주인공이 되게 바닥에 가라앉힌다 */
-.card.finalbar { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; padding: 14px 20px; border-radius: 16px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+/* 맨 위 최종 확정 카드. 일정을 다 짰을 때 누르는 마지막 단계라 분홍 바탕과 테두리, 달력 그림으로 눈에 띄게 한다.
+   블랙 테마에서도 분홍 테두리는 남긴다 */
+.card.finalbar {
+  flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; padding: 18px 22px; border-radius: 16px;
+  background: linear-gradient(100deg, var(--accent-soft), var(--surface) 75%);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, var(--surface));
+}
 /* 블랙 테마에서 공용 .card가 그리는 테두리를 끈다 */
-:root[data-theme="dark"] .card.finalbar, :root[data-theme="dark"] .card.poolbox { box-shadow: none; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .card.finalbar, :root:not([data-theme="light"]) .card.poolbox { box-shadow: none; } }
+:root[data-theme="dark"] .card.poolbox { box-shadow: none; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .card.poolbox { box-shadow: none; } }
 .finalbar > .stack { flex: 1 1 280px; min-width: 0; }
 .finalbar .btn-line { background: var(--surface); }
+.fb-icon { flex: none; width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); }
+.fb-title { font-size: 17px; }
 .finalbar .notice { flex: 1 0 100%; }
 
 /* 날짜 카드 */
@@ -1024,6 +1053,29 @@ textarea.memo-input { min-height: 4.5em; max-height: 16em; }
 .pt-stamp b:only-child { font-size: 15px; }
 /* 아직 확정 전이면 찍히지 않은 도장처럼 테두리만 */
 .pt-stamp.soft { background: rgba(17, 17, 20, 0.72); box-shadow: none; border-style: dashed; }
+/* 티켓 공유 버튼. 여행 이름과 같은 줄 오른쪽에 두고, 메뉴와 안내는 버튼 아래에 띄운다 */
+.pt-ttl-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pt-ttl-row h2 { min-width: 0; }
+.pt-share { position: relative; flex: none; z-index: 5; }
+.pt-share-menu, .pt-share-msg { position: absolute; right: 0; top: calc(100% + 6px); }
+.pt-share-btn {
+  height: 40px; padding: 0 18px; border-radius: 999px; border: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer;
+  background: rgba(17, 17, 20, 0.6); color: #fff; font-size: 15px; font-weight: 600;
+  box-shadow: inset 0 0 0 1.5px var(--p-pink); backdrop-filter: blur(6px);
+}
+.pt-share-btn:hover, .pt-share-btn[aria-expanded="true"] { background: color-mix(in srgb, var(--p-pink) 22%, #111114); box-shadow: inset 0 0 0 2px var(--p-pink); }
+.pt-share-menu {
+  min-width: 176px; padding: 6px; border-radius: 14px; background: var(--surface); color: var(--ink);
+  box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.5), inset 0 0 0 1px var(--line); display: flex; flex-direction: column;
+}
+.pt-share-menu button {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 0; border-radius: 10px;
+  background: transparent; color: inherit; font-size: 14px; text-align: left; cursor: pointer;
+}
+.pt-share-menu button:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
+.pt-share-menu button:disabled { cursor: progress; opacity: 0.7; }
+.pt-share-menu small { font-size: 11px; color: var(--ink-2); letter-spacing: 0.06em; }
+.pt-share-msg { padding: 6px 10px; border-radius: 10px; background: rgba(17, 17, 20, 0.85); color: #fff; font-size: 12px; white-space: nowrap; }
 /* 제목(.pt-ttl, margin-top: -84px)이 여러 줄이어도 겹쳐 가려지지 않게 위쪽에 띄우고 z-index를 높인다 */
 .pt-credit { position: absolute; right: 20px; bottom: 96px; z-index: 2; font-size: 11px; color: rgba(255, 255, 255, 0.72); text-decoration: none; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7); }
 .pt-credit:hover { color: #fff; }
