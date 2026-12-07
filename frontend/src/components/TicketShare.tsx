@@ -83,6 +83,9 @@ export function TicketShare({ target, filename }: { target: RefObject<HTMLElemen
   const [busy, setBusy] = useState<Format | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
+  // 메뉴를 여는 순간 미리 그려 둔 이미지. 아이폰 Safari는 누른 뒤 공유 창을 띄우기까지 오래 걸리면 공유를 막아서,
+  // 항목을 누른 뒤에는 파일만 만들고 바로 공유 창을 띄우게 한다. 메뉴를 다시 열면 그때 화면으로 새로 그린다
+  const prepared = useRef<Promise<string | null> | null>(null);
 
   // 저장했다는 안내는 잠깐 보였다가 사라진다
   useEffect(() => {
@@ -114,7 +117,7 @@ export function TicketShare({ target, filename }: { target: RefObject<HTMLElemen
     setBusy(format);
     setMessage(null);
     try {
-      const png = await renderPng(node);
+      const png = (await prepared.current) ?? (await renderPng(node));
       const blob =
         format === "png"
           ? await (await fetch(png)).blob()
@@ -138,6 +141,8 @@ export function TicketShare({ target, filename }: { target: RefObject<HTMLElemen
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => {
+          const node = target.current;
+          if (!open && node) prepared.current = renderPng(node).catch(() => null);
           setOpen(!open);
           setMessage(null);
         }}

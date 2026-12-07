@@ -165,7 +165,8 @@ export default function PlanPage() {
             <div className="pt-ttl">
               <div className="pt-ttl-row">
                 <h2>{room.name}</h2>
-                <TicketShare target={posterRef} filename={shareName} />
+                {/* 공유는 확정된 조율 방과, 확정 단계가 없는 자유 방에서만 한다. 확정 전 미리보기나 닫힌 방의 티켓은 나눌 일이 없다 */}
+                {(finalized || (!coordinated && !expired)) && <TicketShare target={posterRef} filename={shareName} />}
               </div>
               <p>
                 {room.destination}, <em>{tripLength(room.startDate, room.endDate)}</em>
