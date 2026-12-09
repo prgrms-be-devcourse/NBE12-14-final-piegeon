@@ -20,3 +20,4 @@ paths:
 - JSON 라이브러리는 Jackson 3이다. ObjectMapper 등은 `tools.jackson.*`에서 import한다.
   `com.fasterxml.jackson.databind.*`는 쓰지 않는다. 어노테이션만 `com.fasterxml.jackson.annotation.*`를 쓴다.
 - 방에 속한 API는 service 첫 줄에서 `RoomMemberService.getActiveMember(roomId, userId)`로 멤버인지 확인한다.
+- 코드는 이름과 구조로 동작(What)을 드러내고, 코드를 그대로 번역하는 주석·예시 문구·명세 번호(예: P-01, B-02)는 적지 않는다. 주석은 코드만 봐서는 알 수 없는 이유(Why)와 외부 제약(JPA 1차 캐시, DB UNIQUE 우회, 프론트 동기화, 무중단 호환 등)만 간결하게 남긴다.

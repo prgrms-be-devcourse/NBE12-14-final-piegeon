@@ -19,12 +19,6 @@ import world.chakchak.domain.place.service.PlaceSearchClient;
 import world.chakchak.global.error.BusinessException;
 import world.chakchak.global.error.CommonErrorCode;
 
-/**
- * Google Places API (New)를 HTTP로 부르는 PlaceSearchClient 구현체.
- *
- * <p>API 키는 브라우저에 노출되지 않도록 서버에서만 붙인다. 응답에서 받을 필드는 FieldMask 헤더로 정한다. Google은 요청한 필드만큼 요금을 매기므로, 필요한
- * 필드만 적는다(명세 P-01 "필요한 필드만 요청").
- */
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -35,19 +29,17 @@ public class GooglePlacesClient implements PlaceSearchClient {
     static final String FIELD_MASK_HEADER = "X-Goog-FieldMask";
     static final String LANGUAGE_CODE = "ko";
 
-    /** 검색 결과에서 받을 필드 (Pro SKU). 장소 사진 API 과금을 피하고, 한글 분류명과 Google 지도 링크로 상세·이미지를 확인하게 한다. */
+    // Pro SKU 무료 범위 내에서 필요한 필드만 요청해 사진 API 과금을 피한다.
     static final String SEARCH_FIELD_MASK =
             "places.id,places.displayName,places.formattedAddress,places.primaryType,"
                     + "places.primaryTypeDisplayName,places.googleMapsUri,nextPageToken";
 
     static final String PLACE_DETAILS_PATH = "/v1/places/{placeId}";
 
-    /** 상세 조회에서 받을 필드 (Pro SKU). 검색과 달리 "places." 접두사가 없다. */
     static final String DETAILS_FIELD_MASK =
             "id,displayName,formattedAddress,primaryType,primaryTypeDisplayName,googleMapsUri";
 
     private final RestClient googlePlacesRestClient;
-
     private final GooglePlacesProperties properties;
 
     @Override
@@ -65,7 +57,6 @@ public class GooglePlacesClient implements PlaceSearchClient {
                             .retrieve()
                             .body(SearchTextResponse.class);
         } catch (RestClientResponseException e) {
-            // 응답은 받았는데 실패한 경우 (4xx, 5xx)
             HttpStatusCode status = e.getStatusCode();
             String body = e.getResponseBodyAsString();
             if (status.isSameCodeAs(HttpStatus.BAD_REQUEST) && pageToken != null) {
@@ -74,7 +65,6 @@ public class GooglePlacesClient implements PlaceSearchClient {
             }
             throw toPlacesApiError(e);
         } catch (RestClientException e) {
-            // 응답을 못 받았거나(타임아웃, 연결 실패) 응답을 읽지 못한 경우
             log.warn("Google Places 호출 실패: {}", e.getMessage());
             throw new BusinessException(PlaceErrorCode.PLACES_API_ERROR);
         }
@@ -103,7 +93,7 @@ public class GooglePlacesClient implements PlaceSearchClient {
                             .retrieve()
                             .body(PlaceItem.class);
         } catch (RestClientResponseException e) {
-            // 404: 없어진 장소, 400: 형식이 틀린 장소 ID. 둘 다 "Google에 없는 장소"로 본다.
+            // 404(없는 장소)와 400(잘못된 장소 ID) 모두 조회 불가로 처리한다.
             HttpStatusCode status = e.getStatusCode();
             if (status.isSameCodeAs(HttpStatus.NOT_FOUND)
                     || status.isSameCodeAs(HttpStatus.BAD_REQUEST)) {
@@ -121,14 +111,13 @@ public class GooglePlacesClient implements PlaceSearchClient {
         }
         GooglePlace place = item == null ? null : item.toGooglePlace();
         if (place == null || place.name() == null || place.name().isBlank()) {
-            // 이름이 없으면 place_candidate.name(NOT NULL)에 저장할 수 없다. 등록할 수 없는 장소로 본다.
+            // place_candidate.name이 NOT NULL이라 이름 없는 장소는 등록 불가로 취급한다.
             log.info("Google Places 이름 없는 장소 : id={}", googlePlaceId);
             return Optional.empty();
         }
         return Optional.of(place);
     }
 
-    /** 응답을 받았지만 실패한 경우의 공통 처리. 로그를 남기고 PLACES_API_ERROR로 바꾼다. */
     private BusinessException toPlacesApiError(RestClientResponseException e) {
         HttpStatusCode status = e.getStatusCode();
         if (status.is4xxClientError() && !status.isSameCodeAs(HttpStatus.TOO_MANY_REQUESTS)) {
@@ -142,14 +131,11 @@ public class GooglePlacesClient implements PlaceSearchClient {
         return new BusinessException(PlaceErrorCode.PLACES_API_ERROR);
     }
 
-    /** Google searchText 요청. pageToken이 null이면 JSON에서 아예 뺀다. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private record SearchTextRequest(String textQuery, String pageToken, String languageCode) {}
 
-    /** Google searchText 응답. 필요한 필드만 받는다. */
     private record SearchTextResponse(List<PlaceItem> places, String nextPageToken) {}
 
-    /** Google 응답의 장소 하나 */
     private record PlaceItem(
             String id,
             DisplayName displayName,
@@ -166,6 +152,5 @@ public class GooglePlacesClient implements PlaceSearchClient {
         }
     }
 
-    /** Google은 이름·분류명을 {"text" : "광장시장", "languageCode" : "ko"} 형태로 준다. text만 쓴다. */
     private record DisplayName(String text) {}
 }
