@@ -170,6 +170,7 @@ public class PlaceCandidateService {
                 candidate.getName() + (room.isCoordinated() ? ": 후보로 올라왔어요" : ": 가고 싶은 곳에 추가됐어요"));
 
         long activeMemberCount = roomMemberService.countActiveMembers(roomId);
+        // user는 지연 로딩(open-in-view: false)이라 트랜잭션 안에서 읽어야 한다.
         MemberRef me = new MemberRef(member.getId(), member.getUser().getName());
         return new PlaceCandidateItem(
                 candidate.getId(),
@@ -275,6 +276,7 @@ public class PlaceCandidateService {
         requirePlanning(room);
         PlaceCandidate candidate = getCandidateInRoom(roomId, placeId);
 
+        // 멱등 처리: 이미 확정됐으면 그대로 성공을 돌려줘 동시 확정 요청에도 이력이 한 번만 남는다.
         if (candidate.isConfirmed()) {
             return new PlaceConfirmResponse(candidate.getId(), candidate.getConfirmedAt());
         }
@@ -324,6 +326,7 @@ public class PlaceCandidateService {
 
     @Transactional
     public void delete(Long roomId, Long placeId, Long userId) {
+        // 첫 쿼리로 방 잠금: 삭제 중 동시 반응·확정 요청과 직렬화한다.
         Room room = roomService.getForUpdate(roomId);
         RoomMember me = roomMemberService.getActiveMember(roomId, userId);
         PlaceCandidate candidate = getDeletableCandidate(room, placeId);

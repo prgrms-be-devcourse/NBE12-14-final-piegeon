@@ -260,7 +260,7 @@ public class ScheduleBoardService {
 
         int dayIndex = day.getDayIndex();
         int otherIndex = other.getDayIndex();
-        swapDayIndexes(day, other);
+        swapDayIndexes(day, other, dayIndex, otherIndex);
         day.increaseVersion();
         other.increaseVersion();
 
@@ -289,9 +289,7 @@ public class ScheduleBoardService {
         return new SwapDayResponse(days);
     }
 
-    private void swapDayIndexes(ScheduleDay day, ScheduleDay other) {
-        int dayIndex = day.getDayIndex();
-        int otherIndex = other.getDayIndex();
+    private void swapDayIndexes(ScheduleDay day, ScheduleDay other, int dayIndex, int otherIndex) {
         // (plan_room_id, day_index) UNIQUE 제약을 피하기 위해 미사용 값 0으로 임시 이동 후 flush한다.
         day.changeDayIndex(0);
         scheduleDayRepository.flush();

@@ -111,6 +111,7 @@ public class MemoBoardService {
         RoomMember me = lockBoard(roomId, userId);
         MemoCategory category = getCategoryInRoom(roomId, categoryId);
 
+        // 메모가 카테고리를 참조하는 외래 키 때문에 메모를 먼저 지워야 한다.
         memoItemRepository.deleteAllByMemoCategoryId(category.getId());
         memoCategoryRepository.delete(category);
 
@@ -148,6 +149,7 @@ public class MemoBoardService {
             Long roomId, Long memoId, Long userId, String content, long version) {
         RoomMember me = lockBoard(roomId, userId);
         MemoItem item = getMemoInRoom(roomId, memoId);
+        // 방 잠금은 동시 요청을 직렬화할 뿐 낡은 화면의 덮어쓰기(lost update)는 막지 못해 version을 비교한다.
         checkVersion(item, version);
 
         if (!item.changeContent(content)) {
@@ -181,6 +183,7 @@ public class MemoBoardService {
                 categoryName + ": 메모가 삭제됐어요");
     }
 
+    // 방 잠금(lockBoard) 안에서 호출해야 동시 추가 시 순서값이 겹치지 않는다.
     private int nextCategorySortOrder(Long roomId) {
         return memoCategoryRepository
                 .findTopByRoom_IdOrderBySortOrderDesc(roomId)
@@ -188,6 +191,7 @@ public class MemoBoardService {
                 .orElse(SORT_GAP);
     }
 
+    // 방 잠금(lockBoard) 안에서 호출해야 동시 추가 시 순서값이 겹치지 않는다.
     private int nextMemoSortOrder(Long categoryId) {
         return memoItemRepository
                 .findTopByMemoCategory_IdOrderBySortOrderDesc(categoryId)

@@ -36,6 +36,7 @@ public class MemoItem extends BaseEntity {
     @JoinColumn(name = "plan_room_member_id", nullable = false)
     private RoomMember member;
 
+    // 방 잠금은 동시 요청을 직렬화할 뿐 낡은 화면의 덮어쓰기(lost update)는 막지 못해 version으로 충돌을 감지한다.
     @Column(nullable = false)
     private long version;
 

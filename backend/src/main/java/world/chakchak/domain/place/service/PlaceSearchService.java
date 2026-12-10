@@ -17,7 +17,11 @@ import world.chakchak.domain.room.service.RoomMemberService;
 import world.chakchak.global.error.BusinessException;
 import world.chakchak.global.error.CommonErrorCode;
 
-/** Google 호출 대기 중 DB 커넥션을 점유하지 않기 위해 @Transactional을 붙이지 않는다. */
+/**
+ * Google 호출 대기 중 DB 커넥션을 점유하지 않기 위해 @Transactional을 붙이지 않는다.
+ *
+ * <p>비잠금 읽기 조회라 alreadyRegistered가 일시적으로 어긋나도 등록 시 409로 막는다.
+ */
 @Service
 @RequiredArgsConstructor
 public class PlaceSearchService {
@@ -27,6 +31,7 @@ public class PlaceSearchService {
     private final PlaceCandidateRepository placeCandidateRepository;
 
     public PlaceSearchResponse search(Long roomId, Long userId, String query, String pageToken) {
+        // 멤버 조회 쿼리가 방을 함께 fetch하므로 트랜잭션 밖에서도 방 상태를 읽을 수 있다.
         Room room = roomMemberService.getActiveMember(roomId, userId).getRoom();
         if (room.getStatus() != RoomStatus.PLANNING) {
             throw new BusinessException(CommonErrorCode.INVALID_STATUS);

@@ -44,7 +44,11 @@ public class PlaceDeadlineService {
                 RoomType.COORDINATED, RoomStatus.PLANNING, LocalDateTime.now(clock));
     }
 
-    /** 방별 트랜잭션에서 방 락을 첫 쿼리로 잡아 사용자 반응·확정 요청과 직렬화한다. */
+    /**
+     * 방별 트랜잭션에서 방 락을 첫 쿼리로 잡아 사용자 반응·확정 요청과 직렬화한다.
+     *
+     * <p>기획상 기한 만료 시 미응답(ABSTAIN)만 기록하고 자동 확정은 하지 않는다.
+     */
     @Transactional
     public void processRoomDeadlines(Long roomId) {
         Room room = roomService.getForUpdate(roomId);
