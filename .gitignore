@@ -36,6 +36,9 @@ bin/
 .env
 CLAUDE.local.md
 build-log.txt
+.ai-audit.jsonl
+__pycache__/
+*.pyc
 
 # 부하 테스트 결과 (loadtest/README.md)
 loadtest/results/

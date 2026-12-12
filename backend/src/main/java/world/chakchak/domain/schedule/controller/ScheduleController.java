@@ -37,7 +37,6 @@ public class ScheduleController {
 
     private final ScheduleBoardService scheduleBoardService;
 
-    /** B-01 보드 조회 */
     @Operation(summary = "보드 조회 (B-01)", description = "1일차부터 날마다 날짜, 버전, 블록을 화면 순서대로 돌려준다.")
     @GetMapping("/schedule")
     public ResponseEntity<ApiResponse<ScheduleBoardResponse>> getBoard(
@@ -46,7 +45,6 @@ public class ScheduleController {
         return ResponseEntity.ok(ApiResponse.success("SCHEDULE_FETCHED", response));
     }
 
-    /** B-02 블록 추가 */
     @Operation(
             summary = "블록 추가 (B-02)",
             description = "확정된 장소를 afterItemId 블록 뒤(null이면 맨 앞)에 넣고, 그날의 바뀐 모습을 돌려준다.")
@@ -62,7 +60,6 @@ public class ScheduleController {
                 .body(ApiResponse.success("SCHEDULE_ITEM_CREATED", response));
     }
 
-    /** 두 날 맞바꾸기 (명세에 없는 새 API) */
     @Operation(
             summary = "두 날 맞바꾸기",
             description = "경로의 날과 otherDayId의 날의 일정을 통째로 맞바꾸고, 바뀐 두 날의 모습을 일차 순서로 돌려준다.")
@@ -77,7 +74,6 @@ public class ScheduleController {
         return ResponseEntity.ok(ApiResponse.success("SCHEDULE_DAYS_SWAPPED", response));
     }
 
-    /** B-03 블록 이동 */
     @Operation(
             summary = "블록 이동 (B-03)",
             description =
@@ -94,7 +90,6 @@ public class ScheduleController {
         return ResponseEntity.ok(ApiResponse.success("SCHEDULE_ITEM_MOVED", response));
     }
 
-    /** B-04 블록 수정 */
     @Operation(
             summary = "블록 수정 (B-04)",
             description = "블록의 시간과 메모를 고친다. 시간이 앞뒤 블록과 어긋나면 warnings로 알려 준다.")
@@ -109,7 +104,6 @@ public class ScheduleController {
         return ResponseEntity.ok(ApiResponse.success("SCHEDULE_ITEM_UPDATED", response));
     }
 
-    /** B-05 블록 삭제 */
     @Operation(summary = "블록 삭제 (B-05)", description = "블록 하나를 지우고, 그날의 바뀐 모습을 돌려준다.")
     @DeleteMapping("/schedule-items/{itemId}")
     public ResponseEntity<ApiResponse<DayChangeResponse>> deleteItem(
