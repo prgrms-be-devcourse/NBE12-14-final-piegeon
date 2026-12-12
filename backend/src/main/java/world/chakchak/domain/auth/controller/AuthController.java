@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 import world.chakchak.domain.auth.dto.LoginRequest;
 import world.chakchak.domain.auth.dto.SignupRequest;
 import world.chakchak.domain.auth.service.AuthService;
-import world.chakchak.domain.changelog.service.ChangeLogStreamService;
+import world.chakchak.domain.changelog.service.RoomEventBroadcaster;
 import world.chakchak.domain.user.dto.UserResponse;
 import world.chakchak.global.ratelimit.RateLimit;
 import world.chakchak.global.ratelimit.RateLimitKey;
@@ -32,7 +32,7 @@ public class AuthController {
 
     private final AuthService authService;
     private final SessionAuthenticator sessionAuthenticator;
-    private final ChangeLogStreamService changeLogStreamService;
+    private final RoomEventBroadcaster roomEventBroadcaster;
 
     /** 가입만 한다. 로그인 상태가 되지 않으므로 가입 후 로그인을 따로 해야 한다. */
     @Operation(
@@ -79,7 +79,7 @@ public class AuthController {
             HttpServletResponse httpResponse,
             @AuthenticationPrincipal LoginUser loginUser) {
         if (loginUser != null) {
-            changeLogStreamService.closeConnectionsForUser(loginUser.userId());
+            roomEventBroadcaster.closeUserConnections(loginUser.userId());
         }
         sessionAuthenticator.logout(httpRequest, httpResponse);
         return ResponseEntity.noContent().build();
