@@ -11,3 +11,7 @@ app:
   # 테스트마다 같은 IP(127.0.0.1)로 가입·로그인하므로 기본은 끈다. 제한 검증 테스트는 직접 켠다.
   rate-limit:
     enabled: false
+  # 타 도메인 통합 테스트의 간편 가입을 유지하고, 인증 전용 통합 테스트에서 직접 켠다.
+  auth:
+    email-verification:
+      required: false

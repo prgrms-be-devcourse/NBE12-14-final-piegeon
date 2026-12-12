@@ -9,6 +9,23 @@ export interface ApiEnvelope<T> {
 }
 
 // ---------- 인증, 사용자 ----------
+export type AuthProvider = "LOCAL" | "GOOGLE";
+export type VerificationPurpose = "SIGNUP" | "PASSWORD_RESET";
+
+export interface AuthProvidersResponse {
+  googleEnabled: boolean;
+  emailVerificationRequired: boolean;
+}
+
+export interface MaskedAccountResponse {
+  maskedEmail: string;
+  authProvider: AuthProvider;
+}
+
+export interface FindEmailResponse {
+  accounts: MaskedAccountResponse[];
+}
+
 export interface UserResponse {
   userId: number;
   email: string;

@@ -54,7 +54,17 @@ public class SecurityConfig {
                         auth.requestMatchers(HttpMethod.GET, "/api/rooms/invites/*")
                                 .permitAll()
                                 .requestMatchers(
+                                        HttpMethod.GET,
+                                        "/api/auth/providers",
+                                        "/api/auth/oauth2/google",
+                                        "/api/auth/oauth2/google/callback")
+                                .permitAll()
+                                .requestMatchers(
                                         HttpMethod.POST,
+                                        "/api/auth/email-verifications",
+                                        "/api/auth/email-verifications/confirm",
+                                        "/api/auth/password-reset/confirm",
+                                        "/api/auth/find-email",
                                         "/api/auth/signup",
                                         "/api/auth/login",
                                         // 세션이 만료된 뒤에 눌러도 성공해야 하므로 로그인 없이 허용한다.

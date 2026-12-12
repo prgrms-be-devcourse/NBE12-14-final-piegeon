@@ -3,6 +3,7 @@ import type {
   AddItemResponse,
   AgendaDetailResponse,
   AgendaListResponse,
+  AuthProvidersResponse,
   CreateAgendaRequest,
   ApiEnvelope,
   ChangeLogPageResponse,
@@ -10,6 +11,7 @@ import type {
   CommentResponse,
   CreateRoomRequest,
   DayChangeResponse,
+  FindEmailResponse,
   InvitePreviewResponse,
   JoinRoomResponse,
   MemoBoardResponse,
@@ -31,6 +33,7 @@ import type {
   SurveyMeResponse,
   SurveyOptionsResponse,
   UserResponse,
+  VerificationPurpose,
 } from "./types";
 
 /** 백엔드가 돌려준 실패. code는 ErrorCode 이름(예: "SCHEDULE_VERSION_CONFLICT"), data는 에러마다 다른 추가 정보 */
@@ -95,6 +98,14 @@ const room = (roomId: number | string) => `/api/rooms/${roomId}`;
 
 export const api = {
   // 인증
+  authProviders: () => get<AuthProvidersResponse>("/api/auth/providers"),
+  sendVerificationCode: (email: string, purpose: VerificationPurpose) =>
+    post<void>("/api/auth/email-verifications", { email, purpose }),
+  confirmVerificationCode: (email: string, purpose: VerificationPurpose, code: string) =>
+    post<void>("/api/auth/email-verifications/confirm", { email, purpose, code }),
+  confirmPasswordReset: (email: string, code: string, newPassword: string) =>
+    post<void>("/api/auth/password-reset/confirm", { email, code, newPassword }),
+  findEmail: (name: string) => post<FindEmailResponse>("/api/auth/find-email", { name }),
   signup: (email: string, name: string, password: string) =>
     post<UserResponse>("/api/auth/signup", { email, name, password }),
   login: (email: string, password: string) =>
