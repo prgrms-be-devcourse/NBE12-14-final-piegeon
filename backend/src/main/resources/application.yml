@@ -24,6 +24,20 @@ spring:
     redis:
       repositories:
         enabled: false
+  mail:
+    host: ${SPRING_MAIL_HOST:}
+    port: ${SPRING_MAIL_PORT:587}
+    username: ${SPRING_MAIL_USERNAME:}
+    password: ${SPRING_MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
 
 server:
   forward-headers-strategy: native
@@ -38,6 +52,8 @@ management:
     redis:
       # 기본(in-memory) 단일 WAS 모드에서는 Redis 없이 기동하므로 헬스 체크에서 제외한다.
       enabled: ${REDIS_HEALTH_ENABLED:false}
+    mail:
+      enabled: false
   endpoints:
     web:
       exposure:
@@ -65,6 +81,22 @@ app:
   sse:
     broadcaster: ${SSE_BROADCASTER:in-memory}
     redis-channel: ${SSE_REDIS_CHANNEL:chakchak:sse:events}
+  auth:
+    email-verification:
+      required: ${EMAIL_VERIFICATION_REQUIRED:true}
+      code-ttl: 10m
+      verified-ttl: 30m
+      max-attempts: 5
+    mail-from: ${VERIFICATION_MAIL_FROM:${SPRING_MAIL_USERNAME:noreply@chakchak.world}}
+  oauth:
+    google:
+      client-id: ${GOOGLE_OAUTH_CLIENT_ID:}
+      client-secret: ${GOOGLE_OAUTH_CLIENT_SECRET:}
+      redirect-uri: ${GOOGLE_OAUTH_REDIRECT_URI:http://localhost:3000/api/auth/oauth2/google/callback}
+      token-uri: https://oauth2.googleapis.com/token
+      userinfo-uri: https://openidconnect.googleapis.com/v1/userinfo
+      authorize-uri: https://accounts.google.com/o/oauth2/v2/auth
+      timeout: 5s
   # 13-2 안건 마감 스케줄러와 장소 투표 기한 스케줄러. 매분 0초에 돈다.
   scheduler:
     agenda-deadline-cron: "0 * * * * *"

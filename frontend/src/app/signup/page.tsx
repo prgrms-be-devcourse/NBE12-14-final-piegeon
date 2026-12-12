@@ -2,20 +2,16 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { AuthShell } from "@/components/AuthShell";
 import { CheckIcon, Notice } from "@/components/ui";
 import { ApiError, api, errorMessage } from "@/lib/api";
 import { safeNext } from "@/lib/hooks";
 
-// 이름·비밀번호는 백엔드 SignupRequest와 같은 규칙. 서버까지 가기 전에 칸마다 먼저 알려 준다.
-// 이메일은 백엔드 @Email에 더해 도메인에 점이 있는 모양(이름@도메인.끝)을 확인하며, punycode(xn--...) 끝부분도 그대로 받는다
 const EMAIL_RULE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PASSWORD_CHARS = /^[\x21-\x7E]*$/;
-// 영문, 숫자, 기호를 각각 하나 이상 넣어야 한다
 const PASSWORD_MIX = /^(?=.*[A-Za-z])(?=.*[0-9])(?=.*[\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E]).*$/;
 
-// 이메일 오타 제안에 쓰는 흔한 도메인과 끝부분 오타. 막지 않고 알려 주기만 해서, 목록에 없는 회사 메일도 그대로 가입된다
 const COMMON_DOMAINS = [
   "gmail.com",
   "naver.com",
@@ -28,11 +24,9 @@ const COMMON_DOMAINS = [
   "hotmail.com",
   "yahoo.com",
 ];
-// 흔한 도메인과 한 글자 차이지만 실제로 존재하는 메일 도메인. 오타로 오인해 제안하지 않는다
 const KNOWN_DOMAINS = new Set([...COMMON_DOMAINS, "mail.com", "ymail.com", "email.com"]);
 const TLD_TYPOS: Record<string, string> = { con: "com", cmo: "com", ocm: "com", vom: "com", nte: "net", ner: "net" };
 
-/** 두 글자 사이 편집 거리. 한 글자 넣기·빼기·바꾸기와 옆 글자 뒤바꿈(gamil → gmail)을 한 번으로 센다 */
 function editDistance(a: string, b: string): number {
   const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) => [i]);
   for (let j = 0; j <= b.length; j++) d[0][j] = j;
@@ -45,7 +39,6 @@ function editDistance(a: string, b: string): number {
   return d[a.length][b.length];
 }
 
-/** 흔한 도메인과 한 글자 차이거나 끝부분이 흔한 오타면 고친 도메인을 준다. 맞는 주소거나 짐작이 안 되면 null */
 function suggestDomain(email: string): string | null {
   const at = email.lastIndexOf("@");
   if (at < 1) return null;
@@ -82,10 +75,7 @@ function validate(name: string, email: string, password: string, passwordConfirm
 }
 
 const FIELD_ORDER: Field[] = ["name", "email", "password", "passwordConfirm"];
-// 칸마다 입력칸 id. 가입하기를 눌렀을 때 처음 틀린 칸으로 옮겨 간다
 const FIELD_IDS: Record<Field, string> = { name: "name", email: "email", password: "password", passwordConfirm: "password-confirm" };
-
-// 입력칸 테두리는 box-shadow로 그리므로 에러 색도 box-shadow로 바꾼다
 const INVALID_INPUT: React.CSSProperties = { boxShadow: "inset 0 0 0 1.5px var(--accent-strong)" };
 
 function FieldMessage({ id, error, help, ok }: { id: string; error?: string; help?: string; ok?: string }) {
@@ -119,25 +109,93 @@ function SignupForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [passwordConfirm, setPasswordConfirm] = useState("");
+  const [verificationCode, setVerificationCode] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
+  const [emailVerified, setEmailVerified] = useState(false);
+  const [verificationRequired, setVerificationRequired] = useState(true);
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [codeBusy, setCodeBusy] = useState(false);
+  const [codeNotice, setCodeNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // 한 번 벗어난 칸만 에러를 보여 준다. 가입하기를 누르면 모든 칸을 보여 준다.
   const [touched, setTouched] = useState<Partial<Record<Field, boolean>>>({});
 
   const errors = validate(name, email, password, passwordConfirm);
   const shown = (f: Field) => (touched[f] ? errors[f] : undefined);
   const touch = (f: Field) => setTouched((t) => ({ ...t, [f]: true }));
-  // 두 칸이 같고 비밀번호 규칙도 맞을 때만 맞았다고 알려 준다
   const confirmOk = Boolean(passwordConfirm) && !errors.passwordConfirm && !errors.password;
   const suggestion = suggestDomain(email.trim());
+
+  useEffect(() => {
+    let cancelled = false;
+    api.authProviders().then(
+      (res) => {
+        if (!cancelled) {
+          setGoogleEnabled(res.googleEnabled);
+          setVerificationRequired(res.emailVerificationRequired);
+        }
+      },
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  function onEmailChange(nextEmail: string) {
+    setEmail(nextEmail);
+    setCodeSent(false);
+    setEmailVerified(false);
+    setVerificationCode("");
+    setCodeNotice(null);
+  }
 
   function applySuggestion() {
     if (!suggestion) return;
     const v = email.trim();
-    // 도메인만 바꾸고 @ 앞은 그대로 둔다
-    setEmail(`${v.slice(0, v.lastIndexOf("@") + 1)}${suggestion}`);
+    onEmailChange(`${v.slice(0, v.lastIndexOf("@") + 1)}${suggestion}`);
     touch("email");
     document.getElementById("email")?.focus();
+  }
+
+  async function onSendCode() {
+    touch("email");
+    if (errors.email) {
+      document.getElementById("email")?.focus();
+      return;
+    }
+    setCodeBusy(true);
+    setError(null);
+    setCodeNotice(null);
+    try {
+      await api.sendVerificationCode(email.trim(), "SIGNUP");
+      setCodeSent(true);
+      setEmailVerified(false);
+      setCodeNotice("인증 코드를 이메일로 보냈어요. 10분 안에 6자리 숫자를 입력해 주세요.");
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setCodeBusy(false);
+    }
+  }
+
+  async function onConfirmCode() {
+    const trimmedCode = verificationCode.trim();
+    if (!/^\d{6}$/.test(trimmedCode)) {
+      setError("인증 코드는 6자리 숫자로 입력해 주세요.");
+      return;
+    }
+    setCodeBusy(true);
+    setError(null);
+    try {
+      await api.confirmVerificationCode(email.trim(), "SIGNUP", trimmedCode);
+      setEmailVerified(true);
+      setCodeNotice(null);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setCodeBusy(false);
+    }
   }
 
   async function onSubmit(e: React.FormEvent) {
@@ -148,11 +206,14 @@ function SignupForm() {
       document.getElementById(FIELD_IDS[first])?.focus();
       return;
     }
+    if (verificationRequired && !emailVerified) {
+      setError("먼저 이메일 인증을 완료해 주세요.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       await api.signup(email.trim(), name.trim(), password);
-      // 가입은 로그인을 해 주지 않아서 바로 이어서 로그인한다
       await api.login(email.trim(), password);
       router.replace(next);
     } catch (err) {
@@ -180,7 +241,7 @@ function SignupForm() {
       <div>
         <h1>착착 시작하기</h1>
         <p className="muted" style={{ marginTop: 6 }}>
-          이메일로 가입해요
+          이메일 인증 후 가입하거나 소셜 계정으로 바로 시작해요
         </p>
       </div>
       <form onSubmit={onSubmit} className="stack" style={{ gap: 16 }} noValidate>
@@ -204,23 +265,39 @@ function SignupForm() {
         </div>
         <div className="f">
           <label htmlFor="email">이메일</label>
-          <input
-            id="email"
-            className="in"
-            type="email"
-            autoComplete="email"
-            placeholder="name@example.com"
-            maxLength={255}
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            onBlur={() => touch("email")}
-            aria-invalid={!!shown("email")}
-            aria-describedby={suggestion ? "email-msg email-sug" : "email-msg"}
-            style={shown("email") ? INVALID_INPUT : undefined}
-            required
+          <div style={{ display: "flex", gap: 8 }}>
+            <input
+              id="email"
+              className="in"
+              type="email"
+              autoComplete="email"
+              placeholder="name@example.com"
+              maxLength={255}
+              value={email}
+              onChange={(e) => onEmailChange(e.target.value)}
+              onBlur={() => touch("email")}
+              aria-invalid={!!shown("email")}
+              aria-describedby={suggestion ? "email-msg email-sug" : "email-msg"}
+              style={{ flex: 1, ...(shown("email") ? INVALID_INPUT : undefined) }}
+              required
+            />
+            {verificationRequired && (
+              <button
+                type="button"
+                className="btn btn-line"
+                disabled={codeBusy || !email.trim()}
+                onClick={onSendCode}
+                style={{ whiteSpace: "nowrap" }}
+              >
+                {codeSent ? "재발송" : "인증 코드"}
+              </button>
+            )}
+          </div>
+          <FieldMessage
+            id="email-msg"
+            error={shown("email")}
+            ok={emailVerified ? "이메일 인증이 완료되었어요" : undefined}
           />
-          <FieldMessage id="email-msg" error={shown("email")} />
-          {/* 흔한 오타면 고칠 곳을 알려 준다. 막지는 않는다 */}
           {suggestion && (
             <div id="email-sug" className="email-sug" aria-live="polite">
               <span>
@@ -232,6 +309,33 @@ function SignupForm() {
             </div>
           )}
         </div>
+        {verificationRequired && codeSent && !emailVerified && (
+          <div className="f">
+            <label htmlFor="verification-code">이메일 인증 코드 (6자리)</label>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input
+                id="verification-code"
+                className="in"
+                inputMode="numeric"
+                placeholder="123456"
+                maxLength={6}
+                value={verificationCode}
+                onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, ""))}
+                style={{ flex: 1 }}
+              />
+              <button
+                type="button"
+                className="btn btn-accent"
+                disabled={codeBusy || verificationCode.length !== 6}
+                onClick={onConfirmCode}
+                style={{ whiteSpace: "nowrap" }}
+              >
+                확인
+              </button>
+            </div>
+            {codeNotice && <span className="help">{codeNotice}</span>}
+          </div>
+        )}
         <div className="f">
           <label htmlFor="password">비밀번호</label>
           <input
@@ -243,7 +347,6 @@ function SignupForm() {
             value={password}
             onChange={(e) => {
               setPassword(e.target.value);
-              // 비밀번호는 치는 동안 바로 규칙을 알려 준다
               if (e.target.value) touch("password");
             }}
             onBlur={() => touch("password")}
@@ -266,7 +369,6 @@ function SignupForm() {
             value={passwordConfirm}
             onChange={(e) => {
               setPasswordConfirm(e.target.value);
-              // 치는 동안 바로 같은지 알려 준다. 위 비밀번호를 고쳐도 다시 맞춰 본다
               if (e.target.value) touch("passwordConfirm");
             }}
             onBlur={() => touch("passwordConfirm")}
@@ -286,6 +388,15 @@ function SignupForm() {
         <button type="submit" className="btn btn-accent btn-lg" disabled={busy}>
           {busy ? "가입하는 중" : "가입하기"}
         </button>
+        {googleEnabled && (
+          <a
+            href={`/api/auth/oauth2/google?next=${encodeURIComponent(next)}`}
+            className="btn btn-line btn-lg"
+            style={{ textAlign: "center" }}
+          >
+            Google로 시작하기
+          </a>
+        )}
       </form>
       <p className="muted" style={{ textAlign: "center" }}>
         이미 계정이 있나요? <Link href={`/login?next=${encodeURIComponent(next)}`}>로그인</Link>
