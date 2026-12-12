@@ -20,7 +20,8 @@ public enum PlaceErrorCode implements ErrorCode {
     NOT_PLACE_OWNER(HttpStatus.FORBIDDEN, "장소를 올린 사람만 지울 수 있어요."),
     PLACE_IN_SCHEDULE(HttpStatus.CONFLICT, "일정에 들어 있는 장소는 지울 수 없어요. 일정에서 먼저 빼 주세요."),
     PLACE_NOT_CONFIRMED(HttpStatus.CONFLICT, "확정된 장소만 일정에 넣을 수 있어요."),
-    PLACES_API_ERROR(HttpStatus.BAD_GATEWAY, "장소 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
+    PLACES_API_ERROR(HttpStatus.BAD_GATEWAY, "장소 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요."),
+    PLACES_QUOTA_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "장소 검색 요청 한도에 도달했어요. 잠시 후 다시 시도해 주세요.");
 
     private final HttpStatus status;
     private final String message;

@@ -13,7 +13,10 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -45,8 +48,13 @@ class GooglePlacesClientTest {
         RestClient.Builder builder = RestClient.builder().baseUrl(BASE_URL);
         server = MockRestServiceServer.bindTo(builder).build();
         GooglePlacesProperties properties =
-                new GooglePlacesProperties("test-key", BASE_URL, Duration.ofSeconds(3));
-        client = new GooglePlacesClient(builder.build(), properties);
+                new GooglePlacesProperties("test-key", BASE_URL, Duration.ofSeconds(3), 60, 150);
+        GooglePlacesQuotaGuard quotaGuard =
+                new GooglePlacesQuotaGuard(
+                        properties,
+                        Clock.fixed(
+                                Instant.parse("2026-12-12T00:00:00Z"), ZoneId.of("Asia/Seoul")));
+        client = new GooglePlacesClient(builder.build(), properties, quotaGuard);
     }
 
     @Test
