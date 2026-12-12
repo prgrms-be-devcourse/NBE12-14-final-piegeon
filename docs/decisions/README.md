@@ -32,6 +32,10 @@
 | 16 | 2026-12-01 | Google Place Photos API 호출을 전면 제거하고, 무료 범위의 지도 링크와 한글 분류명으로 바꾼다 | [16-place-photos-to-maps-link.md](16-place-photos-to-maps-link.md) |
 | 17 | 2026-12-02 | 조율 방 장소 후보에 동적 응답 기한과 미응답 처리를 두고, 기한 뒤에는 최소 2명 응답자 과반수로 확정한다 | [17-place-voting-deadline-and-majority.md](17-place-voting-deadline-and-majority.md) |
 | 18 | 2026-12-02 | 최종 통합 QA에서 찾은 수정 사항은 한 번에 올리지 않고 도메인별 10개 PR로 나눠 검증·반영한다 | [18-final-qa-and-pr-splitting.md](18-final-qa-and-pr-splitting.md) |
+| 19 | 2026-12-12 | 운영 안정성 설정을 보강하고 Google Places 서버 전역 호출 상한 가드를 둔다 | [19-ops-stability-and-places-quota.md](19-ops-stability-and-places-quota.md) |
+| 20 | 2026-12-12 | SSE 전파를 포트-어댑터로 분리해 단일 서버 기본값은 유지하고 다중 WAS는 Redis Pub/Sub으로 확장한다 | [20-sse-multi-was-broadcaster.md](20-sse-multi-was-broadcaster.md) |
+| 21 | 2026-12-12 | 회원가입 이메일 인증과 Google OAuth를 도입하되 계정 자동 병합을 금지하고 복구 흐름을 제공한다 | [21-email-verification-oauth-and-recovery.md](21-email-verification-oauth-and-recovery.md) |
+| 22 | 2026-12-12 | 전면 헥사고날 전환 대신 도메인 패키지형 레이어드와 외부 의존성 선택적 포트-어댑터를 유지한다 | [22-layered-with-selective-ports.md](22-layered-with-selective-ports.md) |
 
 ## 결정이 이어진 흐름
 
@@ -42,3 +46,5 @@
 유료 외부 API인 Google Places는 비용과 DB 잠금 위험을 단계적으로 줄여 나갔다. 먼저 장소 등록의 외부 호출을 `TransactionTemplate`으로 트랜잭션 밖으로 빼고 호출 전 권한·한도·중복을 먼저 검사했으며(05장), 운영 키를 개발 키와 분리해 호출 범위와 상한을 걸었다(08장). 화면 단계에서 목록 사진을 빼고 상세에서만 보여 주려던 절충안(12장)은 발표·시연 구간의 무료 한도 계산을 거쳐 Place Photos 호출을 전면 제거하고 무료 범위의 Google 지도 링크와 한글 분류명으로 전환하는 결정으로 마무리했다(16장).
 
 화면과 검증 체계도 실제 사용성과 경계면 결함을 줄이는 방향으로 함께 다듬었다. 흰·검 바탕과 분홍 한 색, 티켓·메모지 시각 언어를 확정하고(12장), 일정 화면은 세로 시간 흐름·프론트 동시 편집 감지·Maps Embed로(13장), 새 소식 화면은 세 구역과 10분 단위 연속 행동 묶음으로 정리했다(14장). 품질 검증은 네 모델 교차 리뷰로 시급한 결함 6건을 주제별 PR로 먼저 해결한 뒤(15장), 실제 백엔드와 가짜 Google 구현체를 쓰는 Playwright E2E 전략을 세워(11장) 배포 전 최종 통합 QA에서 찾은 수정 사항을 10개 PR로 나눠 검증·반영했다(18장).
+
+운영 유지보수 단계에서는 실서비스 내구성과 확장성, 인증 완성도를 보강했다. 스케줄러 스레드 풀·SSE 우아한 종료·미사용 이미지 정리·RDS 자동 백업·Google Places 서버 전역 호출 상한 가드로 운영 기본 방어선을 세웠고(19장), 단일 서버 전제로 두었던 SSE 전파(04장)는 `RoomEventBroadcaster` 포트-어댑터로 분리해 기본 인메모리 운영과 다중 WAS Redis Pub/Sub 확장을 모두 수용하게 했다(20장). 인증은 무료 범위의 Gmail SMTP 이메일 인증과 Google OAuth 2.0, 마스킹 이메일·비밀번호 복구를 도입하되 계정 자동 병합을 금지해 교차 가입·로그인 충돌을 원천 차단했고(21장), 이렇게 외부 연동이 네 축으로 늘어난 시점에도 전면 헥사고날 전환 대신 도메인 패키지형 레이어드와 외부 I/O 선택적 포트-어댑터 전략을 유지하기로 기준을 정리했다(22장).
