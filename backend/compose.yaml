@@ -12,5 +12,11 @@ services:
     volumes:
       - mysql-data:/var/lib/mysql
 
+  redis:
+    image: redis:7.4-alpine
+    profiles: [multi-was]
+    ports:
+      - "6379:6379"
+
 volumes:
   mysql-data:

@@ -20,6 +20,10 @@ spring:
       shutdown:
         await-termination: true
         await-termination-period: 30s
+  data:
+    redis:
+      repositories:
+        enabled: false
 
 server:
   forward-headers-strategy: native
@@ -30,6 +34,10 @@ server:
         same-site: lax
 
 management:
+  health:
+    redis:
+      # 기본(in-memory) 단일 WAS 모드에서는 Redis 없이 기동하므로 헬스 체크에서 제외한다.
+      enabled: ${REDIS_HEALTH_ENABLED:false}
   endpoints:
     web:
       exposure:
@@ -53,6 +61,10 @@ app:
   # API 호출 횟수 제한. API별 한도는 controller 메서드의 @RateLimit에 있다.
   rate-limit:
     enabled: true
+  # SSE 이벤트 전파 방식: in-memory(단일 WAS 기본) | redis(멀티 WAS Pub/Sub 확장)
+  sse:
+    broadcaster: ${SSE_BROADCASTER:in-memory}
+    redis-channel: ${SSE_REDIS_CHANNEL:chakchak:sse:events}
   # 13-2 안건 마감 스케줄러와 장소 투표 기한 스케줄러. 매분 0초에 돈다.
   scheduler:
     agenda-deadline-cron: "0 * * * * *"
