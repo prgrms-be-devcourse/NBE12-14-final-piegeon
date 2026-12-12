@@ -90,4 +90,49 @@ class ChangeLogStreamServiceTest {
             }
         }
     }
+
+    @Nested
+    class Shutdown {
+
+        @Nested
+        class Success {
+
+            @Test
+            @DisplayName("애플리케이션 종료 시 열려 있는 모든 SSE 연결을 즉시 닫는다")
+            void completesAllActiveConnectionsOnShutdown() {
+                RoomMember member1 = mock(RoomMember.class);
+                given(member1.getId()).willReturn(10L);
+                RoomMember member2 = mock(RoomMember.class);
+                given(member2.getId()).willReturn(20L);
+                given(roomMemberService.getActiveMember(1L, 100L)).willReturn(member1);
+                given(roomMemberService.isActiveMember(1L, 10L)).willReturn(true);
+                given(roomMemberService.getActiveMember(2L, 200L)).willReturn(member2);
+                given(roomMemberService.isActiveMember(2L, 20L)).willReturn(true);
+                given(changeLogReplayService.getSnapshot(1L, null))
+                        .willReturn(new ChangeLogReplayService.Snapshot(null, List.of(), false));
+                given(changeLogReplayService.getSnapshot(2L, null))
+                        .willReturn(new ChangeLogReplayService.Snapshot(null, List.of(), false));
+
+                SseEmitter emitter1 = mock(SseEmitter.class);
+                SseEmitter emitter2 = mock(SseEmitter.class);
+                List<SseEmitter> emitters = List.of(emitter1, emitter2);
+                int[] next = {0};
+                ChangeLogStreamService service =
+                        new ChangeLogStreamService(changeLogReplayService, roomMemberService) {
+                            @Override
+                            SseEmitter createEmitter() {
+                                return emitters.get(next[0]++);
+                            }
+                        };
+
+                service.connect(1L, 100L, null);
+                service.connect(2L, 200L, null);
+
+                service.closeAllConnectionsOnShutdown();
+
+                verify(emitter1).complete();
+                verify(emitter2).complete();
+            }
+        }
+    }
 }

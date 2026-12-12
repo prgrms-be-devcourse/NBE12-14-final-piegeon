@@ -20,6 +20,7 @@ services:
   backend:
     image: chakchak-backend:${IMAGE_TAG}
     restart: unless-stopped
+    stop_grace_period: 35s
     environment:
       SPRING_PROFILES_ACTIVE: prod
       DB_URL: ${DB_URL}

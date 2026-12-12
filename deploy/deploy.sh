@@ -103,6 +103,7 @@ if healthy; then
     rm -rf "${APP_DIR:?}/releases/$old"
     docker image rm "chakchak-backend:$old" >/dev/null 2>&1 || true
   done
+  docker image prune -f >/dev/null 2>&1 || true
   exit 0
 fi
 

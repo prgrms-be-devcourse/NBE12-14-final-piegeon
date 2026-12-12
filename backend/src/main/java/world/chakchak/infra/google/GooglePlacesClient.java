@@ -41,9 +41,11 @@ public class GooglePlacesClient implements PlaceSearchClient {
 
     private final RestClient googlePlacesRestClient;
     private final GooglePlacesProperties properties;
+    private final GooglePlacesQuotaGuard quotaGuard;
 
     @Override
     public PlaceSearchResult search(String query, String pageToken) {
+        quotaGuard.acquire();
         SearchTextResponse response;
         try {
             response =
@@ -79,6 +81,7 @@ public class GooglePlacesClient implements PlaceSearchClient {
 
     @Override
     public Optional<GooglePlace> findById(String googlePlaceId) {
+        quotaGuard.acquire();
         PlaceItem item;
         try {
             item =

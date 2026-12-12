@@ -8,6 +8,8 @@ import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -108,6 +110,15 @@ public class ChangeLogStreamService {
                 .filter(c -> c.userId.equals(userId))
                 .toList()
                 .forEach(StreamConnection::complete);
+    }
+
+    @EventListener(ContextClosedEvent.class)
+    public void closeAllConnectionsOnShutdown() {
+        connections.values().stream()
+                .flatMap(Set::stream)
+                .toList()
+                .forEach(StreamConnection::complete);
+        connections.clear();
     }
 
     private Long parseLastEventId(String lastEventIdHeader) {

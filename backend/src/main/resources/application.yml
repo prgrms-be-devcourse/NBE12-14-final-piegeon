@@ -13,6 +13,13 @@ spring:
     timeout: 14d
     jdbc:
       initialize-schema: never
+  task:
+    scheduling:
+      pool:
+        size: 4
+      shutdown:
+        await-termination: true
+        await-termination-period: 30s
 
 server:
   forward-headers-strategy: native
@@ -40,6 +47,9 @@ app:
   google-places:
     base-url: https://places.googleapis.com
     timeout: 3s
+    # 무료 티어(월 5,000건 Pro SKU) 안에서 과금이 나지 않도록 서버 전역 호출 상한을 둔다.
+    global-minute-limit: ${GOOGLE_PLACES_GLOBAL_MINUTE_LIMIT:60}
+    global-daily-limit: ${GOOGLE_PLACES_GLOBAL_DAILY_LIMIT:150}
   # API 호출 횟수 제한. API별 한도는 controller 메서드의 @RateLimit에 있다.
   rate-limit:
     enabled: true

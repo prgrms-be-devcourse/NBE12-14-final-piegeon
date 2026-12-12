@@ -27,9 +27,9 @@ resource "aws_db_instance" "main" {
   publicly_accessible    = false
   multi_az               = false
 
-  backup_retention_period    = 1
+  backup_retention_period    = 7
   auto_minor_version_upgrade = true
-  apply_immediately          = true
+  apply_immediately          = false
 
   deletion_protection       = var.db_deletion_protection
   skip_final_snapshot       = false
