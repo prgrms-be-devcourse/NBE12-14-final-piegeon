@@ -1,0 +1,39 @@
+{
+  "ai-audit-monitor": {
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ../scripts/ai-hooks/audit_log.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "ai-safety-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "edit_file|write_file|replace_file_content|multi_replace_file_content|write_to_file|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ../scripts/ai-hooks/guard.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "ai-verify-stop": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 ../scripts/ai-hooks/verify_stop.py",
+        "timeout": 60
+      }
+    ]
+  }
+}

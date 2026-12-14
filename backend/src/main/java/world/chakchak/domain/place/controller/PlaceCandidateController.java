@@ -38,13 +38,12 @@ public class PlaceCandidateController {
 
     private final PlaceCandidateService placeCandidateService;
 
-    /** P-02 장소 후보 등록 */
     @Operation(
             summary = "장소 후보 등록 (P-02)",
             description =
                     "Google 장소 ID로 후보를 올린다. 이름, 주소, 종류는 서버가 Google에서 다시 조회한다. "
                             + "올린 사람의 '가고 싶어요'가 함께 저장된다. 조율 방이 아닌 방에서는 올리는 순간 확정된다.")
-    // 한 번 부를 때마다 유료 Google 상세 조회가 나가서 사용자마다 횟수를 묶는다. 사람이 고르는 속도로는 넘지 않는다
+    // 유료 Google 상세 조회 남용 방지
     @RateLimit(key = RateLimitKey.USER, limit = 30, perSeconds = 60)
     @PostMapping
     public ResponseEntity<ApiResponse<PlaceCandidateItem>> register(
@@ -57,7 +56,6 @@ public class PlaceCandidateController {
                 .body(ApiResponse.success("PLACE_CANDIDATE_CREATED", "장소 후보를 올렸습니다.", response));
     }
 
-    /** P-03 장소 칸반 보드 */
     @Operation(
             summary = "장소 칸반 보드 (P-03)",
             description =
@@ -70,7 +68,6 @@ public class PlaceCandidateController {
         return ResponseEntity.ok(ApiResponse.success("PLACE_CANDIDATES_FETCHED", response));
     }
 
-    /** P-10 장소 상세 */
     @Operation(
             summary = "장소 상세 (P-10)",
             description =
@@ -86,7 +83,6 @@ public class PlaceCandidateController {
         return ResponseEntity.ok(ApiResponse.success("PLACE_CANDIDATE_FETCHED", response));
     }
 
-    /** P-04 내 반응 정하기 */
     @Operation(
             summary = "내 반응 정하기 (P-04)",
             description = "가고 싶어요(WANT)나 별로예요(NOPE)를 누른다. 이미 누른 게 있으면 바꾼다. " + "응답은 장소 상세와 같다.")
@@ -102,7 +98,6 @@ public class PlaceCandidateController {
         return ResponseEntity.ok(ApiResponse.success("PLACE_REACTION_SAVED", response));
     }
 
-    /** P-05 내 반응 지우기 */
     @Operation(
             summary = "내 반응 지우기 (P-05)",
             description = "누른 버튼을 다시 눌러 반응을 지운다. 누른 게 없어도 성공한다. 응답은 장소 상세와 같다.")
@@ -116,7 +111,6 @@ public class PlaceCandidateController {
         return ResponseEntity.ok(ApiResponse.success("PLACE_REACTION_DELETED", response));
     }
 
-    /** P-06 확정하기 */
     @Operation(
             summary = "확정하기 (P-06)",
             description = "방에 남아 있는 사람 전원이 가고 싶어요를 누른 장소를 확정한다. " + "이미 확정된 장소면 같은 응답을 돌려준다.")
@@ -130,7 +124,6 @@ public class PlaceCandidateController {
         return ResponseEntity.ok(ApiResponse.success("PLACE_CONFIRMED", response));
     }
 
-    /** P-07 후보 삭제 */
     @Operation(
             summary = "장소 후보 삭제 (P-07)",
             description = "방 멤버 누구나 확정 전인 후보를 지울 수 있다. 반응과 코멘트도 함께 지워지고, 같은 장소를 다시 올릴 수 있다.")
@@ -144,7 +137,6 @@ public class PlaceCandidateController {
                 ApiResponse.successWithoutData("PLACE_CANDIDATE_DELETED", "장소 후보를 삭제했습니다."));
     }
 
-    /** P-08 장소 코멘트 목록 */
     @Operation(summary = "장소 코멘트 목록 (P-08)", description = "장소 후보에 달린 코멘트를 오래된 순으로 돌려준다.")
     @GetMapping("/{placeId}/comments")
     public ResponseEntity<ApiResponse<CommentListResponse>> getComments(
@@ -156,7 +148,6 @@ public class PlaceCandidateController {
         return ResponseEntity.ok(ApiResponse.success("COMMENTS_FETCHED", response));
     }
 
-    /** P-09 장소 코멘트 작성 */
     @Operation(
             summary = "장소 코멘트 작성 (P-09)",
             description = "장소 후보에 코멘트를 남긴다. 확정된 장소에도 남길 수 있고, 방이 확정·만료되면 남길 수 없다.")

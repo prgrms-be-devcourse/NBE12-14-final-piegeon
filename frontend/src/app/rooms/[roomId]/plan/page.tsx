@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useRef } from "react";
 import { ROOM_TYPE_LABEL, isCoordinated, useRoom } from "@/components/room";
+import { TicketShare } from "@/components/TicketShare";
 import { Avatar, Faces, Loading, Notice } from "@/components/ui";
 import { api } from "@/lib/api";
 import { addDays, dateLabel, dateTimeLabel, shortDate, tripLength, weekday } from "@/lib/format";
@@ -33,6 +35,7 @@ export default function PlanPage() {
   const agendas = useApi(coordinated ? `agendas:${roomId}` : null, () => api.agendas(roomId), { live: true, topic: topics.agendas });
   // 조율 방은 확정 뒤 옆 칸의 "여기까지 오는 동안"에, 자유 방은 티켓의 PLACES 칸에 후보 수를 쓴다
   const places = useApi(`board:${roomId}`, () => api.placeBoard(roomId), { live: true, topic: topics.places });
+  const posterRef = useRef<HTMLElement>(null);
 
   // 같은 주제는 가장 최근 회차가 앞에 온다
   const decided = (subject: AgendaSubject) =>
@@ -88,6 +91,8 @@ export default function PlanPage() {
 
   const groupTripPhrase = !coordinated ? "함께 짠 여행" : finalized ? "함께 정한 여행" : expired ? "함께 준비했던 여행" : "함께 준비하는 여행";
   const hero = HERO_PHOTOS.find((h) => h.match.test(room.destination))?.photo ?? null;
+  // 파일 이름에 못 쓰는 글자는 뺀다
+  const shareName = `착착 ${room.name}`.replace(/[\\/:*?"<>|]/g, "").trim();
   const ticketNo = `CHAKCHAK ${room.startDate.slice(5, 7)}${room.startDate.slice(8, 10)} ${String(room.roomId).padStart(4, "0")}`;
 
   // 포스터 옆 칸. 확정된 조율 방은 지나온 이야기, 확정 전 조율 방은 확정까지 남은 단계, 자유 방은 지금까지 짠 것을 보여 준다
@@ -140,7 +145,7 @@ export default function PlanPage() {
       {board.error && <Notice kind="err">{board.error.message}</Notice>}
       {board.data && (
         <div className="keep">
-          <article className="poster" aria-label={coordinated && finalized ? "확정된 여행 계획" : "여행 계획"}>
+          <article ref={posterRef} className="poster" aria-label={coordinated && finalized ? "확정된 여행 계획" : "여행 계획"}>
             <div className={hero ? "pt-hero" : "pt-hero plain"}>
               {hero ? <img src={hero.src} alt={hero.alt} width={880} height={540} /> : <span className="pt-dest" aria-hidden="true">{room.destination}</span>}
               <span className="pt-bp">
@@ -158,7 +163,11 @@ export default function PlanPage() {
               )}
             </div>
             <div className="pt-ttl">
-              <h2>{room.name}</h2>
+              <div className="pt-ttl-row">
+                <h2>{room.name}</h2>
+                {/* 공유는 확정된 조율 방과, 확정 단계가 없는 자유 방에서만 한다. 확정 전 미리보기나 닫힌 방의 티켓은 나눌 일이 없다 */}
+                {(finalized || (!coordinated && !expired)) && <TicketShare target={posterRef} filename={shareName} />}
+              </div>
               <p>
                 {room.destination}, <em>{tripLength(room.startDate, room.endDate)}</em>
               </p>

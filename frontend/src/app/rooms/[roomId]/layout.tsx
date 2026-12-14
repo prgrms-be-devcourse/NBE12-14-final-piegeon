@@ -5,7 +5,7 @@ import { useParams, usePathname, useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { BrandMark } from "@/components/BrandMark";
 import { useConfirm } from "@/components/ConfirmDialog";
-import { ROOM_TYPE_LABEL, RoomProvider, findMyMember, isCoordinated, useRoomEvents } from "@/components/room";
+import { ROOM_TYPE_LABEL, RoomProvider, findMyMember, isCoordinated, useRoomEvents, useUnreadNews } from "@/components/room";
 import { CopyButton, Loading, Notice, PlaneIcon, ThemeToggle } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 import { dDay } from "@/lib/format";
@@ -23,7 +23,8 @@ export default function RoomLayout({ children }: { children: React.ReactNode }) 
   const [leaveError, setLeaveError] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
   const { confirm, dialog } = useConfirm();
-  useRoomEvents(roomId, Boolean(room.data));
+  const unreadNews = useUnreadNews(roomId, room.data?.myMemberId ?? null, pathname === `/rooms/${roomId}/news`);
+  useRoomEvents(roomId, Boolean(room.data), unreadNews.handlers);
 
   const value = useMemo(() => {
     if (!room.data || !me.data) return null;
@@ -77,22 +78,25 @@ export default function RoomLayout({ children }: { children: React.ReactNode }) 
   const myTurn = (agendas.data?.agendas ?? []).filter(
     (a) => a.status === "VOTING" && a.eligible && a.myOptionId === null && a.subject !== "FINAL_PLAN",
   ).length;
+  const votePending = myTurn > 0 ? { text: String(myTurn), label: `${myTurn}개 남음` } : undefined;
+  const newsBadgeText = `${unreadNews.count}${unreadNews.capped ? "+" : ""}`;
+  const newsUnread = unreadNews.count > 0 ? { text: newsBadgeText, label: `새 소식 ${newsBadgeText}개` } : undefined;
   // 자유 방에는 설문과 같이 정하기 대신 메모 보드가 있다
-  const nav: { href: string; label: string; badge?: number }[] = coordinated
+  const nav: { href: string; label: string; badge?: { text: string; label: string } }[] = coordinated
     ? [
         { href: base, label: "여행 홈" },
         { href: `${base}/survey`, label: "설문" },
-        { href: `${base}/vote`, label: "같이 정하기", badge: myTurn },
+        { href: `${base}/vote`, label: "같이 정하기", badge: votePending },
         { href: `${base}/places`, label: "가고 싶은 곳" },
         { href: `${base}/schedule`, label: "일정" },
-        { href: `${base}/news`, label: "새 소식" },
+        { href: `${base}/news`, label: "새 소식", badge: newsUnread },
       ]
     : [
         { href: base, label: "여행 홈" },
         { href: `${base}/memo`, label: "메모 보드" },
         { href: `${base}/places`, label: "가고 싶은 곳" },
         { href: `${base}/schedule`, label: "일정" },
-        { href: `${base}/news`, label: "새 소식" },
+        { href: `${base}/news`, label: "새 소식", badge: newsUnread },
       ];
   if (r.status === "FINALIZED") nav.splice(5, 0, { href: `${base}/plan`, label: "확정된 계획" });
   const inviteUrl = typeof window === "undefined" ? "" : `${window.location.origin}/invite/${r.inviteCode}`;
@@ -121,7 +125,7 @@ export default function RoomLayout({ children }: { children: React.ReactNode }) 
             {nav.map((n) => (
               <Link key={n.href} className="nav" href={n.href} aria-current={pathname === n.href ? "page" : undefined}>
                 {n.label}
-                {n.badge ? <span className="badge" aria-label={`${n.badge}개 남음`}>{n.badge}</span> : null}
+                {n.badge ? <span className="badge" aria-label={n.badge.label}>{n.badge.text}</span> : null}
               </Link>
             ))}
           </nav>

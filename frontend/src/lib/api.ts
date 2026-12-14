@@ -27,6 +27,7 @@ import type {
   SwapDayResponse,
   SubmitSurveyRequest,
   SubmitSurveyResponse,
+  SummaryResponse,
   SurveyMeResponse,
   SurveyOptionsResponse,
   UserResponse,
@@ -109,6 +110,7 @@ export const api = {
     get<InvitePreviewResponse>(`/api/rooms/invites/${encodeURIComponent(code)}`),
   join: (code: string) =>
     post<JoinRoomResponse>(`/api/rooms/invites/${encodeURIComponent(code)}/join`),
+  summary: (roomId: number | string) => get<SummaryResponse>(`${room(roomId)}/summary`),
   seen: (roomId: number | string, seenUntil: string) =>
     post<void>(`${room(roomId)}/seen`, { seenUntil }),
   leave: (roomId: number | string) => del<void>(`${room(roomId)}/members/me`),

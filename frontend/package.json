@@ -10,6 +10,8 @@
     "test": "node -e \"const{execFileSync}=require('node:child_process'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');const d=fs.mkdtempSync(path.join(os.tmpdir(),'chakchak-test-'));try{execFileSync(path.resolve('node_modules/.bin/tsc'),['--module','commonjs','--moduleResolution','node','--target','es2022','--esModuleInterop','--skipLibCheck','--outDir',d,'src/lib/place-deadline.test.ts','src/lib/format.test.ts'],{stdio:'inherit'});execFileSync(process.execPath,['--test',path.join(d,'place-deadline.test.js'),path.join(d,'format.test.js')],{stdio:'inherit'})}finally{fs.rmSync(d,{recursive:true,force:true})}\""
   },
   "dependencies": {
+    "html-to-image": "1.11.13",
+    "jspdf": "4.2.1",
     "next": "15.5.29",
     "react": "19.2.9",
     "react-dom": "19.2.9"

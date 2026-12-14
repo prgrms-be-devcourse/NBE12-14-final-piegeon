@@ -42,15 +42,11 @@ import world.chakchak.domain.schedule.repository.ScheduleItemRepository;
 import world.chakchak.global.error.BusinessException;
 import world.chakchak.global.error.CommonErrorCode;
 
-/** 일정 보드 기능. (B-01 보드 조회, B-02 블록 추가, B-03 블록 이동, B-04 블록 수정, B-05 블록 삭제) */
 @Service
 @RequiredArgsConstructor
 public class ScheduleBoardService {
 
-    // 하루에 넣을 수 있는 블록 수
-    private static final int ITEMS_PER_DAY = 10;
-
-    // 맨 뒤에 넣을 때, 그리고 다시 매길 때의 순서값 간격
+    private static final int MAX_ITEMS_PER_DAY = 10;
     private static final int SORT_GAP = 1000;
 
     private final RoomService roomService;
@@ -60,20 +56,10 @@ public class ScheduleBoardService {
     private final ScheduleDayRepository scheduleDayRepository;
     private final ScheduleItemRepository scheduleItemRepository;
 
-    /**
-     * 여행 첫날부터 마지막 날까지, 날마다 그날 일정 블록을 순서대로 담아서 돌려준다. 보드 화면에 들어올 때, 버전이 안 맞아 실패한 뒤, SSE가 다시 연결된 뒤에
-     * 부른다. (B-01)
-     *
-     * <p>날이 며칠이든 블록이 몇 개든 쿼리 수는 같다 (멤버 확인, 날 목록, 블록 목록).
-     *
-     * @throws world.chakchak.global.error.BusinessException 방이 없으면 ROOM_NOT_FOUND, 활동 멤버가 아니면
-     *     FORBIDDEN
-     */
     @Transactional(readOnly = true)
     public ScheduleBoardResponse getBoard(Long roomId, Long userId) {
         RoomMember me = roomMemberService.getActiveMember(roomId, userId);
 
-        // 블록을 날별로 나눈다. 순서값 순으로 가져왔으니 나눈 뒤에도 그 순서 그대로다
         Map<Long, List<ScheduleItem>> itemsByDay =
                 scheduleItemRepository
                         .findAllByScheduleDay_Room_IdOrderBySortOrderAsc(roomId)
@@ -89,16 +75,6 @@ public class ScheduleBoardService {
         return new ScheduleBoardResponse(me.getRoom().getStatus(), days);
     }
 
-    /**
-     * 확정된 장소를 그날 원하는 자리에 블록으로 넣는다. (B-02)
-     *
-     * <p>방을 먼저 잠가서 같은 방의 쓰기 요청이 한 줄로 선다. 그래서 두 사람이 같은 자리에 넣어도 순서값이 겹치지 않는다.
-     *
-     * @throws BusinessException 방이 없으면 ROOM_NOT_FOUND, 활동 멤버가 아니면 FORBIDDEN, 방이 PLANNING이 아니면
-     *     BOARD_LOCKED, 없거나 다른 방의 날이면 SCHEDULE_DAY_NOT_FOUND, 버전이 다르면 SCHEDULE_VERSION_CONFLICT,
-     *     없거나 다른 방의 장소면 PLACE_CANDIDATE_NOT_FOUND, 그날 블록이 10개면 DAY_ITEM_LIMIT_EXCEEDED,
-     *     afterItemId가 그날 블록이 아니면 SCHEDULE_ITEM_NOT_FOUND, 확정 안 된 장소면 PLACE_NOT_CONFIRMED
-     */
     @Transactional
     public AddItemResponse addItem(Long roomId, Long dayId, Long userId, AddItemRequest request) {
         RoomMember me = lockBoard(roomId, userId);
@@ -110,9 +86,7 @@ public class ScheduleBoardService {
         List<ScheduleItem> items =
                 new ArrayList<>(
                         scheduleItemRepository.findAllByScheduleDay_IdOrderBySortOrderAsc(dayId));
-        if (items.size() >= ITEMS_PER_DAY) {
-            throw new BusinessException(ScheduleErrorCode.DAY_ITEM_LIMIT_EXCEEDED);
-        }
+        requireWithinDayLimit(items);
         int position = positionAfter(items, request.afterItemId());
         int sortOrder = sortOrderAt(items, position);
 
@@ -123,7 +97,6 @@ public class ScheduleBoardService {
         day.increaseVersion();
         items.add(position, item);
 
-        // 예: "1일차 광장시장: 추가됐어요"
         changeLogService.record(
                 room,
                 me,
@@ -135,16 +108,6 @@ public class ScheduleBoardService {
         return new AddItemResponse(item.getId(), DaySnapshot.of(day, items));
     }
 
-    /**
-     * 블록을 afterItemId 블록 바로 뒤로 옮긴다. null이면 맨 앞. targetDayId가 다른 날이면 그날로 옮긴다. (B-03)
-     *
-     * <p>같은 날의 지금 자리 그대로면 아무것도 저장하지 않고 버전도 올리지 않는다.
-     *
-     * @throws BusinessException 방이 없으면 ROOM_NOT_FOUND, 활동 멤버가 아니면 FORBIDDEN, 방이 PLANNING이 아니면
-     *     BOARD_LOCKED, 없거나 다른 방의 블록이면 SCHEDULE_ITEM_NOT_FOUND, 버전이 다르면 SCHEDULE_VERSION_CONFLICT,
-     *     afterItemId가 블록이 놓일 날의 다른 블록이 아니면 SCHEDULE_ITEM_NOT_FOUND. 다른 날로 옮길 때는 없거나 다른 방의 날이면
-     *     SCHEDULE_DAY_NOT_FOUND, 그날 블록이 10개면 DAY_ITEM_LIMIT_EXCEEDED
-     */
     @Transactional
     public MoveItemResponse moveItem(
             Long roomId, Long itemId, Long userId, MoveItemRequest request) {
@@ -156,7 +119,6 @@ public class ScheduleBoardService {
             return moveToOtherDay(me, item, day, request);
         }
 
-        // 옮길 블록을 뺀 나머지에서 새 자리를 찾는다
         List<ScheduleItem> others =
                 new ArrayList<>(
                         scheduleItemRepository.findAllByScheduleDay_IdOrderBySortOrderAsc(
@@ -165,19 +127,18 @@ public class ScheduleBoardService {
         others.remove(item);
         int position = positionAfter(others, request.afterItemId());
 
-        // 제자리면 아무것도 바꾸지 않는다. 버전을 올리면 같은 날을 보던 다른 사람이, 실제로는 바뀐 게 없는데 버전 충돌을 맞는다
+        // 제자리 이동은 버전을 올리지 않아 같은 날을 보는 다른 멤버의 불필요한 버전 충돌을 막는다.
         if (position == oldPosition) {
             others.add(position, item);
             return new MoveItemResponse(DaySnapshot.of(day, others), null);
         }
 
-        // 나머지를 다시 매기면 1000, 2000...이 되는데, 옮길 블록의 옛 값과 겹치지 않게 아무도 안 쓰는 0으로 먼저 비켜 둔다
+        // 재정렬 시 기존 sort_order와 DB UNIQUE 충돌을 피하기 위해 미사용 값 0으로 임시 이동한다.
         item.changeSortOrder(0);
         item.changeSortOrder(sortOrderAt(others, position));
         day.increaseVersion();
         others.add(position, item);
 
-        // 예: "1일차 광장시장: 순서가 바뀌었어요"
         changeLogService.record(
                 me.getRoom(),
                 me,
@@ -189,11 +150,6 @@ public class ScheduleBoardService {
         return new MoveItemResponse(DaySnapshot.of(day, others), null);
     }
 
-    /**
-     * 블록을 다른 날(to)의 afterItemId 블록 바로 뒤로 옮긴다. null이면 맨 앞. 시간과 메모는 그대로 가져간다.
-     *
-     * <p>떠나는 날의 버전은 moveItem이 이미 확인했다. 여기서는 옮겨 갈 날의 버전을 확인하고, 두 날의 버전을 모두 올린다.
-     */
     private MoveItemResponse moveToOtherDay(
             RoomMember me, ScheduleItem item, ScheduleDay from, MoveItemRequest request) {
         Room room = me.getRoom();
@@ -204,14 +160,10 @@ public class ScheduleBoardService {
                 new ArrayList<>(
                         scheduleItemRepository.findAllByScheduleDay_IdOrderBySortOrderAsc(
                                 to.getId()));
-        if (toItems.size() >= ITEMS_PER_DAY) {
-            throw new BusinessException(ScheduleErrorCode.DAY_ITEM_LIMIT_EXCEEDED);
-        }
+        requireWithinDayLimit(toItems);
         int position = positionAfter(toItems, request.afterItemId());
-        // 순서값을 먼저 구한다. 틈이 없으면 여기서 옮겨 갈 날을 다시 매기는데, 옮길 블록은 아직 원래 날에 있어서 겹치지 않는다
         int sortOrder = sortOrderAt(toItems, position);
 
-        // 응답에 쓸, 떠나는 날에 남을 블록. 옮길 블록만 목록에서 뺀다
         List<ScheduleItem> fromItems =
                 new ArrayList<>(
                         scheduleItemRepository.findAllByScheduleDay_IdOrderBySortOrderAsc(
@@ -223,7 +175,6 @@ public class ScheduleBoardService {
         to.increaseVersion();
         toItems.add(position, item);
 
-        // 예: "1일차 광장시장: 2일차로 옮겼어요"
         changeLogService.record(
                 room,
                 me,
@@ -240,14 +191,6 @@ public class ScheduleBoardService {
         return new MoveItemResponse(DaySnapshot.of(to, toItems), DaySnapshot.of(from, fromItems));
     }
 
-    /**
-     * 블록의 시간과 메모를 고친다. 순서는 그대로다. (B-04)
-     *
-     * <p>시간이 앞뒤 블록과 어긋나도 막지 않고 warnings로 알려 준다. 시간도 메모도 그대로면 아무것도 저장하지 않고 버전도 올리지 않는다.
-     *
-     * @throws BusinessException 방이 없으면 ROOM_NOT_FOUND, 활동 멤버가 아니면 FORBIDDEN, 방이 PLANNING이 아니면
-     *     BOARD_LOCKED, 없거나 다른 방의 블록이면 SCHEDULE_ITEM_NOT_FOUND, 버전이 다르면 SCHEDULE_VERSION_CONFLICT
-     */
     @Transactional
     public DayChangeResponse updateItem(
             Long roomId, Long itemId, Long userId, UpdateItemRequest request) {
@@ -277,12 +220,6 @@ public class ScheduleBoardService {
         return new DayChangeResponse(DaySnapshot.of(day, items), timeOrderWarnings(items, item));
     }
 
-    /**
-     * 블록 하나를 지운다. 남은 블록의 순서값은 다시 매기지 않는다. (B-05)
-     *
-     * @throws BusinessException 방이 없으면 ROOM_NOT_FOUND, 활동 멤버가 아니면 FORBIDDEN, 방이 PLANNING이 아니면
-     *     BOARD_LOCKED, 없거나 다른 방의 블록이면 SCHEDULE_ITEM_NOT_FOUND, 버전이 다르면 SCHEDULE_VERSION_CONFLICT
-     */
     @Transactional
     public DayChangeResponse deleteItem(Long roomId, Long itemId, Long userId, long dayVersion) {
         RoomMember me = lockBoard(roomId, userId);
@@ -290,17 +227,15 @@ public class ScheduleBoardService {
         ScheduleDay day = item.getScheduleDay();
         checkVersion(day, dayVersion);
 
-        // 응답에 쓸 남은 블록. 지울 블록만 목록에서 뺀다
-        List<ScheduleItem> items =
+        List<ScheduleItem> remainingItems =
                 new ArrayList<>(
                         scheduleItemRepository.findAllByScheduleDay_IdOrderBySortOrderAsc(
                                 day.getId()));
-        items.remove(item);
+        remainingItems.remove(item);
 
         scheduleItemRepository.delete(item);
         day.increaseVersion();
 
-        // 예: "1일차 광장시장: 삭제됐어요"
         changeLogService.record(
                 me.getRoom(),
                 me,
@@ -309,19 +244,9 @@ public class ScheduleBoardService {
                 EventKind.SCHEDULE_CHANGED,
                 ActionStatus.DELETE,
                 day.getDayIndex() + "일차 " + item.getPlaceCandidate().getName() + ": 삭제됐어요");
-        return new DayChangeResponse(DaySnapshot.of(day, items), List.of());
+        return new DayChangeResponse(DaySnapshot.of(day, remainingItems), List.of());
     }
 
-    /**
-     * 두 날의 일정을 통째로 맞바꾼다. (명세에 없는 API)
-     *
-     * <p>블록은 건드리지 않고, 두 날의 일차만 서로 바꾼다. 날짜는 일차로 계산하고 블록은 날에 달려 있어서, 블록의 시간·메모·순서가 그대로 따라간다. 그래서 블록이
-     * 몇 개든 고치는 행은 둘뿐이고, 두 날이 모두 10칸이어도 바꿀 수 있다.
-     *
-     * @throws BusinessException 방이 없으면 ROOM_NOT_FOUND, 활동 멤버가 아니면 FORBIDDEN, 방이 PLANNING이 아니면
-     *     BOARD_LOCKED, 같은 날끼리면 INVALID_INPUT, 없거나 다른 방의 날이면 SCHEDULE_DAY_NOT_FOUND, 두 날 중 하나라도 버전이
-     *     다르면 SCHEDULE_VERSION_CONFLICT
-     */
     @Transactional
     public SwapDayResponse swapDays(Long roomId, Long dayId, Long userId, SwapDayRequest request) {
         RoomMember me = lockBoard(roomId, userId);
@@ -335,16 +260,10 @@ public class ScheduleBoardService {
 
         int dayIndex = day.getDayIndex();
         int otherIndex = other.getDayIndex();
-        // 같은 방에 같은 일차는 DB가 막는다. 바로 맞바꾸면 중간에 겹치므로, 아무도 안 쓰는 0으로 먼저 비켜 두고 DB에 반영한다
-        day.changeDayIndex(0);
-        scheduleDayRepository.flush();
-        other.changeDayIndex(dayIndex);
-        scheduleDayRepository.flush();
-        day.changeDayIndex(otherIndex);
+        swapDayIndexes(day, other, dayIndex, otherIndex);
         day.increaseVersion();
         other.increaseVersion();
 
-        // 예: "1일차와 2일차 일정을 서로 바꿨어요". 블록 하나가 아니라 방의 일정 전체에 대한 변경이라 방으로 남긴다
         Room room = me.getRoom();
         changeLogService.record(
                 room,
@@ -370,7 +289,21 @@ public class ScheduleBoardService {
         return new SwapDayResponse(days);
     }
 
-    // 보드 쓰기의 공통 시작. 방을 잠그고, 멤버인지, 보드를 고칠 수 있는 단계인지 본다
+    private void swapDayIndexes(ScheduleDay day, ScheduleDay other, int dayIndex, int otherIndex) {
+        // (plan_room_id, day_index) UNIQUE 제약을 피하기 위해 미사용 값 0으로 임시 이동 후 flush한다.
+        day.changeDayIndex(0);
+        scheduleDayRepository.flush();
+        other.changeDayIndex(dayIndex);
+        scheduleDayRepository.flush();
+        day.changeDayIndex(otherIndex);
+    }
+
+    private void requireWithinDayLimit(List<ScheduleItem> items) {
+        if (items.size() >= MAX_ITEMS_PER_DAY) {
+            throw new BusinessException(ScheduleErrorCode.DAY_ITEM_LIMIT_EXCEEDED);
+        }
+    }
+
     private RoomMember lockBoard(Long roomId, Long userId) {
         Room room = roomService.getForUpdate(roomId);
         RoomMember me = roomMemberService.getActiveMember(roomId, userId);
@@ -393,7 +326,6 @@ public class ScheduleBoardService {
                         () -> new BusinessException(ScheduleErrorCode.SCHEDULE_ITEM_NOT_FOUND));
     }
 
-    // 요청이 본 버전이 낡았으면, 프론트가 다시 불러올 수 있게 지금 버전을 같이 알려 준다
     private void checkVersion(ScheduleDay day, long dayVersion) {
         if (!day.isSameVersion(dayVersion)) {
             throw new BusinessException(
@@ -402,7 +334,6 @@ public class ScheduleBoardService {
         }
     }
 
-    // 새 블록이 들어갈 자리(0이면 맨 앞). afterItemId 블록의 바로 다음 자리다
     private int positionAfter(List<ScheduleItem> items, Long afterItemId) {
         if (afterItemId == null) {
             return 0;
@@ -415,11 +346,6 @@ public class ScheduleBoardService {
         throw new BusinessException(ScheduleErrorCode.SCHEDULE_ITEM_NOT_FOUND);
     }
 
-    /**
-     * items의 position 자리에 들어갈 순서값. 맨 뒤면 앞 + 1000, 그 밖에는 앞뒤의 가운데다. 맨 앞이면 앞을 0으로 본다.
-     *
-     * <p>가운데에 넣을 정수가 없으면(예: 1과 2 사이) 그날 블록을 1000 간격으로 다시 매긴 뒤 계산한다.
-     */
     private int sortOrderAt(List<ScheduleItem> items, int position) {
         if (position == items.size()) {
             return items.isEmpty() ? SORT_GAP : items.get(position - 1).getSortOrder() + SORT_GAP;
@@ -433,12 +359,8 @@ public class ScheduleBoardService {
         return (before + after) / 2;
     }
 
-    /**
-     * 그날 블록의 순서값을 1000, 2000, 3000...으로 다시 매긴다. 순서는 그대로다.
-     *
-     * <p>같은 날 같은 순서값은 DB가 막는다. 바로 바꾸면 중간에 값이 겹칠 수 있어서, 먼저 겹칠 일 없는 음수로 바꿔 DB에 반영하고 그다음 진짜 값으로 바꾼다.
-     */
     private void renumber(List<ScheduleItem> items) {
+        // (schedule_day_id, sort_order) UNIQUE 충돌을 피하기 위해 음수로 먼저 flush한 뒤 양수 간격을 다시 부여한다.
         for (int i = 0; i < items.size(); i++) {
             items.get(i).changeSortOrder(-(i + 1));
         }
@@ -449,7 +371,6 @@ public class ScheduleBoardService {
         scheduleItemRepository.flush();
     }
 
-    // 예: "1일차 광장시장: 11:00 → 15:00", "1일차 광장시장: 메모가 바뀌었어요", 둘 다면 쉼표로 잇는다
     private String changeSummary(
             ScheduleDay day,
             ScheduleItem item,
@@ -470,16 +391,10 @@ public class ScheduleBoardService {
                 + String.join(", ", changes);
     }
 
-    // 11:00처럼 보여 준다. 시간이 없으면 "시간 미정"
     private String timeText(LocalTime time) {
         return time == null ? "시간 미정" : time.toString();
     }
 
-    /**
-     * 이 블록의 시간이 바로 앞 블록보다 이르거나 바로 뒤 블록보다 늦으면 TIME_ORDER_MISMATCH.
-     *
-     * <p>이 블록이나 앞뒤 블록에 시간이 없으면 그쪽은 보지 않는다. 같은 시각은 괜찮다.
-     */
     private List<ScheduleWarning> timeOrderWarnings(List<ScheduleItem> items, ScheduleItem item) {
         LocalTime time = item.getStartTime();
         if (time == null) {

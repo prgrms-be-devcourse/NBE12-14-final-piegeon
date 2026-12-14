@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import { isCoordinated, useRoom } from "@/components/room";
+import { AwaySummary } from "@/components/AwaySummary";
 import { CategoryIcon } from "@/components/CategoryIcon";
 import { PlaceDeadlineNotice } from "@/components/PlaceDeadlineNotice";
 import { Avatar, CheckIcon, CopyButton, Faces, PlaneIcon } from "@/components/ui";
@@ -209,6 +210,8 @@ function CoordinatedHome() {
       <div className="home-main">
         <h1 className="home-title">{room.name}</h1>
 
+        <AwaySummary />
+
         <StepLine step={step} />
 
         {/* 나중에 들어온 멤버도 홈에서 바로 응답 기한과 미응답 처리를 본다. 장소를 고르는 단계에서만 보인다 */}
@@ -302,6 +305,8 @@ function FreeHome() {
     <div className="home">
       <div className="home-main">
         <h1 className="home-title">{room.name}</h1>
+
+        <AwaySummary />
 
         <StepLine step={step} />
 

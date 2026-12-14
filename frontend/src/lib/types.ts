@@ -408,6 +408,36 @@ export interface ChangeLogItemResponse {
   createdAt: string;
 }
 
+export type SummaryKind =
+  | "MEMBER_JOINED"
+  | "MEMBER_LEFT"
+  | "SURVEY_CLOSED"
+  | "COORDINATION_COMPLETED"
+  | "AGENDA_OPENED"
+  | "AGENDA_RESOLVED"
+  | "AGENDA_EXPIRED"
+  | "PLACE_REGISTERED"
+  | "PLACE_DELETED"
+  | "PLACE_STAGE_CHANGED"
+  | "PLACE_CONFIRMED"
+  | "PLACE_DEADLINE_PROCESSED"
+  | "SCHEDULE_CHANGED"
+  | "PLAN_FINALIZED"
+  | "MEMO_BOARD_CHANGED";
+
+/** 마지막으로 확인한 뒤(since) 다른 멤버와 시스템이 바꾼 것. 내가 한 일은 빠진다 */
+export interface SummaryResponse {
+  since: string;
+  until: string;
+  totalChanges: number;
+  /** 종류별 묶음. 처음 바뀐 순서대로, 줄은 묶음마다 최대 5개 */
+  groups: { kind: SummaryKind; count: number; lines: string[] }[];
+  needsMyAction: {
+    surveyNotSubmitted: boolean;
+    unvotedAgendas: { agendaId: number; title: string; deadlineAt: string }[];
+  };
+}
+
 export interface ChangeLogPageResponse {
   items: ChangeLogItemResponse[];
   nextCursor: number | null;

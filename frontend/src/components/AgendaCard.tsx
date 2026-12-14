@@ -194,8 +194,27 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
   // 설문 답이 하나뿐이라 투표 없이 바로 정해진 안건
   const bySurvey = item.status === "RESOLVED" && a !== undefined && a.options.every((o) => o.voteCount === 0);
 
+  // 최종 확정 투표는 방의 마지막 결정이라 다른 안건보다 눈에 띄게 그린다. 동의 수를 막대로 보여 준다
+  const finalVoting = isFinal && item.status === "VOTING";
+  const agreeCount = a?.options.find((o) => o.value === "AGREE")?.voteCount ?? 0;
+
   return (
-    <section className="card" aria-labelledby={`agenda-${item.agendaId}`}>
+    <section className={finalVoting ? "card final-vote" : "card"} aria-labelledby={`agenda-${item.agendaId}`}>
+      {finalVoting && (
+        <div className="fv-head">
+          <span className="fv-kick">최종 확정 투표</span>
+          {a && (
+            <span className="fv-meter">
+              <span className="bar" aria-hidden="true">
+                <i style={{ width: `${a.totalVoter > 0 ? (agreeCount / a.totalVoter) * 100 : 0}%` }} />
+              </span>
+              <span className="small">
+                동의 <b>{agreeCount}</b> / {a.totalVoter}명
+              </span>
+            </span>
+          )}
+        </div>
+      )}
       <div className="row" style={{ justifyContent: "space-between" }}>
         <h2 className="h2" id={`agenda-${item.agendaId}`}>
           {item.title}
@@ -256,7 +275,7 @@ export function AgendaCard({ item, latestRound }: { item: AgendaListItem; latest
               <div key={o.optionId} style={{ position: "relative", display: "flex" }}>
                 <button
                   type="button"
-                  className="opt grow"
+                  className={isFinal ? `opt grow fv-${o.value.toLowerCase()}` : "opt grow"}
                   aria-pressed={mine}
                   disabled={!canVote || busy}
                   onClick={() => void vote(o.optionId, o.value)}
