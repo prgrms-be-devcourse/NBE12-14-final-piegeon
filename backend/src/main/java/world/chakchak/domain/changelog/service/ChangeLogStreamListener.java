@@ -11,15 +11,15 @@ import world.chakchak.domain.changelog.event.RoomMemberLeftEvent;
 @RequiredArgsConstructor
 public class ChangeLogStreamListener {
 
-    private final ChangeLogStreamService changeLogStreamService;
+    private final RoomEventBroadcaster roomEventBroadcaster;
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void publishAfterCommit(RoomEvent event) {
-        changeLogStreamService.publish(event);
+        roomEventBroadcaster.broadcast(event);
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void closeConnectionsAfterMemberLeft(RoomMemberLeftEvent event) {
-        changeLogStreamService.closeConnectionsForMember(event.roomId(), event.memberId());
+        roomEventBroadcaster.closeMemberConnections(event.roomId(), event.memberId());
     }
 }
