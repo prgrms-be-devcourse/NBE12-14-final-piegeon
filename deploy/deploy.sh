@@ -48,6 +48,18 @@ DB_PASSWORD="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["password
 unset DB_SECRET
 export DB_URL DB_USERNAME DB_PASSWORD CORS_ALLOWED_ORIGINS GOOGLE_PLACES_API_KEY API_DOMAIN
 
+# 이메일 인증(SMTP)·Google OAuth 설정값 (선택: 없어도 배포 가능, 메일은 로그로 출력)
+SPRING_MAIL_HOST="$(param SPRING_MAIL_HOST 2>/dev/null || true)"
+SPRING_MAIL_PORT="$(param SPRING_MAIL_PORT 2>/dev/null || echo 587)"
+SPRING_MAIL_USERNAME="$(param SPRING_MAIL_USERNAME 2>/dev/null || true)"
+SPRING_MAIL_PASSWORD="$(param SPRING_MAIL_PASSWORD 2>/dev/null || true)"
+VERIFICATION_MAIL_FROM="$(param VERIFICATION_MAIL_FROM 2>/dev/null || true)"
+GOOGLE_OAUTH_CLIENT_ID="$(param GOOGLE_OAUTH_CLIENT_ID 2>/dev/null || true)"
+GOOGLE_OAUTH_CLIENT_SECRET="$(param GOOGLE_OAUTH_CLIENT_SECRET 2>/dev/null || true)"
+GOOGLE_OAUTH_REDIRECT_URI="$(param GOOGLE_OAUTH_REDIRECT_URI 2>/dev/null || echo https://chakchak.world/api/auth/oauth2/google/callback)"
+export SPRING_MAIL_HOST SPRING_MAIL_PORT SPRING_MAIL_USERNAME SPRING_MAIL_PASSWORD VERIFICATION_MAIL_FROM
+export GOOGLE_OAUTH_CLIENT_ID GOOGLE_OAUTH_CLIENT_SECRET GOOGLE_OAUTH_REDIRECT_URI
+
 # 모니터링: Grafana Cloud 주소·사용자 번호·토큰. 없어도 배포는 된다 (수집기만 뜨지 않는다)
 GRAFANA_PROM_URL="$(param GRAFANA_PROM_URL 2>/dev/null || true)"
 GRAFANA_PROM_USER="$(param GRAFANA_PROM_USER 2>/dev/null || true)"

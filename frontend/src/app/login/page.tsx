@@ -11,6 +11,21 @@ import { safeNext } from "@/lib/hooks";
 // 백엔드 LoginRequest와 같은 규칙. 비밀번호 형식은 가입 때 이미 검사했으니 길이만 본다.
 const EMAIL_RULE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+  EMAIL_ALREADY_REGISTERED_LOCAL:
+    "이미 이메일로 가입된 계정이에요. 아래 이메일 로그인을 이용해 주세요.",
+  EMAIL_ALREADY_REGISTERED_OAUTH:
+    "이미 다른 소셜 로그인으로 가입된 이메일이에요.",
+  OAUTH_EMAIL_NOT_VERIFIED:
+    "이메일 인증이 완료된 Google 계정만 사용할 수 있어요.",
+  OAUTH_INVALID_STATE:
+    "소셜 로그인 요청이 만료되었어요. 다시 시도해 주세요.",
+  OAUTH_NOT_CONFIGURED:
+    "현재 Google 로그인을 사용할 수 없어요.",
+  OAUTH_PROVIDER_ERROR:
+    "Google 로그인 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.",
+};
+
 type Field = "email" | "password";
 type Errors = Partial<Record<Field, string>>;
 
@@ -25,7 +40,6 @@ function validate(email: string, password: string): Errors {
 }
 
 const FIELD_ORDER: Field[] = ["email", "password"];
-// 입력칸 테두리는 box-shadow로 그리므로 에러 색도 box-shadow로 바꾼다
 const INVALID_INPUT: React.CSSProperties = { boxShadow: "inset 0 0 0 1.5px var(--accent-strong)" };
 
 function FieldError({ id, error }: { id: string; error?: string }) {
@@ -40,20 +54,36 @@ function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
   const next = safeNext(params.get("next"));
+  const oauthErrorCode = params.get("oauthError");
+  const initialOAuthError = oauthErrorCode
+    ? (OAUTH_ERROR_MESSAGES[oauthErrorCode] ?? "소셜 로그인을 완료하지 못했어요. 다시 시도해 주세요.")
+    : null;
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialOAuthError);
   const [busy, setBusy] = useState(false);
-  // 한 번 벗어난 칸만 에러를 보여 준다. 로그인을 누르면 모든 칸을 보여 준다.
+  const [googleEnabled, setGoogleEnabled] = useState(false);
   const [touched, setTouched] = useState<Partial<Record<Field, boolean>>>({});
 
   const errors = validate(email, password);
   const shown = (f: Field) => (touched[f] ? errors[f] : undefined);
   const touch = (f: Field) => setTouched((t) => ({ ...t, [f]: true }));
 
-  // 이미 로그인한 사람이 들어오면 로그인 폼 대신 가려던 곳(없으면 내 여행)으로 보낸다. 로그인 안 했으면(401) 그대로 폼을 보여 준다
+  useEffect(() => {
+    if (initialOAuthError) {
+      setError(initialOAuthError);
+    }
+  }, [initialOAuthError]);
+
   useEffect(() => {
     let cancelled = false;
+    api.authProviders().then(
+      (res) => {
+        if (!cancelled) setGoogleEnabled(res.googleEnabled);
+      },
+      () => undefined,
+    );
     api.me().then(
       () => {
         if (!cancelled) router.replace(next);
@@ -145,10 +175,26 @@ function LoginForm() {
         <button type="submit" className="btn btn-accent btn-lg" disabled={busy}>
           {busy ? "로그인하는 중" : "로그인"}
         </button>
+        {googleEnabled && (
+          <a
+            href={`/api/auth/oauth2/google?next=${encodeURIComponent(next)}`}
+            className="btn btn-line btn-lg"
+            style={{ textAlign: "center" }}
+          >
+            Google로 계속하기
+          </a>
+        )}
       </form>
-      <p className="muted" style={{ textAlign: "center" }}>
-        처음이신가요? <Link href={`/signup?next=${encodeURIComponent(next)}`}>회원가입</Link>
-      </p>
+      <div className="stack" style={{ gap: 8, textAlign: "center" }}>
+        <p className="muted" style={{ fontSize: 14 }}>
+          <Link href="/find-email">아이디 찾기</Link>
+          {" · "}
+          <Link href="/reset-password">비밀번호 찾기</Link>
+        </p>
+        <p className="muted">
+          처음이신가요? <Link href={`/signup?next=${encodeURIComponent(next)}`}>회원가입</Link>
+        </p>
+      </div>
     </AuthShell>
   );
 }

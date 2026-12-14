@@ -5,6 +5,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
+import world.chakchak.domain.user.entity.AuthProvider;
 import world.chakchak.domain.user.service.UserService;
 
 /**
@@ -21,6 +22,9 @@ public class AuthUserDetailsService implements UserDetailsService {
     public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
         return userService
                 .findCredentialsByEmail(email)
+                .filter(credentials ->
+                        credentials.authProvider() == AuthProvider.LOCAL
+                                && credentials.passwordHash() != null)
                 .map(credentials ->
                         new AuthUserDetails(
                                 credentials.userId(),

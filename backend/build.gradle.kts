@@ -33,6 +33,7 @@ dependencies {
     // 인증, 세션
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.springframework.boot:spring-boot-starter-session-jdbc")
+    implementation("org.springframework.boot:spring-boot-starter-mail")
 
     // DB
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")

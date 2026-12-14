@@ -52,8 +52,9 @@ services:
       MANAGEMENT_PORT: "9090"
       # prod는 쿠키를 HTTPS에서만 보낸다. 여기는 http라서 끄지 않으면 로그인 뒤 요청에 세션이 붙지 않는다
       SERVER_SERVLET_SESSION_COOKIE_SECURE: "false"
-      # 부하 도구 한 대(같은 IP)에서 가입·로그인을 몰아서 하므로 호출 제한을 끈다
+      # 부하 도구 한 대(같은 IP)에서 가입·로그인을 몰아서 하므로 호출 제한과 이메일 인증을 끈다
       APP_RATE_LIMIT_ENABLED: "false"
+      APP_AUTH_EMAIL_VERIFICATION_REQUIRED: "false"
       # DB 커넥션 풀 크기. 운영과 같은 기본값(20)으로 두고, 풀 크기를 비교할 때만 DB_POOL_SIZE로 바꾼다
       SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${DB_POOL_SIZE:-20}
       LOGGING_FILE_NAME: /logs/backend.log
